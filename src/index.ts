@@ -12,6 +12,8 @@ export { TableSkeleton } from "./components/TableSkeleton";
 export { TableEmptyState } from "./components/TableEmptyState";
 export { TableErrorState } from "./components/TableErrorState";
 export { ConfirmModal } from "./components/TableConfirmDialog";
+export { TableBulkBar } from "./components/TableBulkBar";
+export { TableFooter } from "./components/TableFooter";
 
 // Types
 export * from "./types";

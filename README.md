@@ -27,6 +27,9 @@ Building table grids in React is notoriously painful: either you write 100+ line
 | **Native CSV & Excel Export** | **Built-in (UTF-8 BOM)** | Needs external library | Paid Enterprise | Paid Pro |
 | **First-Class Arabic & RTL Support** | **Built-in (`dir="rtl"`)** | Manual CSS overrides | Basic | Basic |
 | **Column Resizing & Pinning** | **Built-in** | Complex manual setup | Enterprise | Pro only |
+| **Per-Column Filters & Visibility Persistence** | **Built-in (`columnFilters` & `columnVisibility`)** | Manual state + UI | Paid Enterprise | Paid Pro |
+| **Expandable Rows & Inline Cell Editing** | **Built-in (`expandable` & `onCellEdit`)** | Manual boilerplate | Enterprise | Pro only |
+| **Summary Footer & Bulk Actions Bar** | **Built-in (`col.summary` & `bulkActions`)** | Manual | Enterprise | Pro only |
 | **Headless Mode Available** | **Yes (`useAnyTable()`)** | Yes | No (Strict UI) | No (Strict UI) |
 | **React Compatibility** | **React 16.8+ to 19+** | React 18+ mostly | React 17+ | React 17+ |
 | **License** | **100% Free MIT** | MIT (headless only) | Free / $$ Enterprise | Free / $$ Commercial |
@@ -48,6 +51,7 @@ Building table grids in React is notoriously painful: either you write 100+ line
 - [📊 Built-in CSV & Excel Export Engine](#-built-in-csv--excel-export-engine)
 - [🌍 First-Class RTL & Internationalization (Arabic & English)](#-first-class-rtl--internationalization-arabic--english)
 - [📌 Column Pinning & Interactive Resizing](#-column-pinning--interactive-resizing)
+- [🆕 v1.4.0 Enterprise Features (Filters, Visibility, Expandable Rows, Inline Edit, Bulk Actions & Summary)](#-v140-enterprise-features)
 - [🧩 Standalone Headless Hook (`useAnyTable`)](#-standalone-headless-hook-useanytable)
 - [🎯 Row Actions & Instant PATCH Switches](#-row-actions--instant-patch-switches)
 - [🛠️ Column Types & Smart Renderers](#️-column-types--smart-renderers)
@@ -1985,6 +1989,131 @@ export default function UsersPage() {
     </main>
   );
 }
+```
+
+---
+
+### 🚀 الحالة 12: ميزات v1.4.0 المتقدمة (الفلاتر، إخفاء الأعمدة، الصفوف الموسّعة، التعديل المباشر، والإجماليات)
+```tsx
+<AnyTable
+  locale="ar"
+  dir="rtl"
+  data={orders}
+  selectable
+  columnVisibility={{ storageKey: "ar_orders_cols" }}
+  columnFilters={{ defaultOpen: true }}
+  expandable={{
+    render: (row) => <div>تفاصيل الطلب: {row.items.length} منتجات</div>,
+  }}
+  onCellEdit={async ({ row, columnKey, newValue }) => {
+    await updateOrder(row.id, { [columnKey]: newValue });
+  }}
+  bulkActions={[
+    { id: "approve", label: "اعتماد المحدد", variant: "primary", onClick: (rows) => approveAll(rows) },
+  ]}
+  columns={[
+    { key: "orderNumber", title: "رقم الطلب", hideable: false, summary: "count" },
+    { key: "totalAmount", title: "الإجمالي", type: "currency", currency: "EGP", editable: true, summary: "sum" },
+  ]}
+/>
+```
+
+---
+
+## 🆕 v1.4.0 Enterprise Features
+
+### 1. Column Visibility Toggle & `localStorage` Persistence
+Let users show/hide columns from the toolbar with automatic persistence in `localStorage`:
+
+```tsx
+<AnyTable
+  data={orders}
+  columnVisibility={{ storageKey: "orders_table_cols" }}
+  columns={[
+    { key: "orderNumber", title: "Order #", hideable: false }, // locked
+    { key: "customer", title: "Customer" },
+    { key: "internalNotes", title: "Internal Notes", defaultHidden: true },
+  ]}
+/>
+```
+
+### 2. Smart Per-Column Filtering (`columnFilters`)
+Adds a filter row below headers supporting text search, auto-derived status dropdowns, boolean selectors, dates, and numeric comparison operators (`>=500`, `<=1000`, `>100`, `<50`):
+
+```tsx
+<AnyTable
+  data={orders}
+  columnFilters={{ defaultOpen: true }}
+  columns={[
+    { key: "customer", title: "Customer" },
+    { key: "status", title: "Status", type: "status", statusMap: { Paid: { variant: "success" } } },
+    { key: "totalAmount", title: "Total", type: "currency", filterPlaceholder: "e.g. >=1000" },
+  ]}
+/>
+```
+In server mode (`api={{ fetcher }}`), active filters are passed directly as `params.filters`.
+
+### 3. Expandable Master-Detail Rows (`expandable`)
+Render nested order items, breakdowns, or custom JSX panels per row:
+
+```tsx
+<AnyTable
+  data={orders}
+  expandable={{
+    accordion: true,
+    rowExpandable: (row) => row.items.length > 0,
+    render: (row) => <OrderItemsBreakdown items={row.items} />,
+  }}
+/>
+```
+
+### 4. Inline Cell Editing (`onCellEdit`)
+Double-click any cell marked `editable: true` to edit inline with validation (`validateEdit`), `Enter` to save, and `Escape` to cancel:
+
+```tsx
+<AnyTable
+  data={orders}
+  onCellEdit={async ({ row, columnKey, newValue }) => {
+    await api.patch(`/orders/${row.id}`, { [columnKey]: newValue });
+    return true;
+  }}
+  columns={[
+    {
+      key: "totalAmount",
+      title: "Total",
+      type: "currency",
+      editable: true,
+      validateEdit: (val) => (Number(val) <= 0 ? "Amount must be positive" : true),
+    },
+    { key: "status", title: "Status", type: "status", editable: true, editType: "select" },
+  ]}
+/>
+```
+
+### 5. Contextual Bulk Actions Bar (`bulkActions`) & Summary Footer (`col.summary`)
+Display batch action buttons whenever rows are selected, plus automatic footer aggregations (`"sum"`, `"avg"`, `"min"`, `"max"`, `"count"`, or custom function):
+
+```tsx
+<AnyTable
+  data={orders}
+  selectable
+  bulkActions={[
+    {
+      id: "mark-shipped",
+      label: "Mark Shipped",
+      variant: "primary",
+      onClick: async (selectedRows, keys, { clearSelection, refresh }) => {
+        await bulkMarkShipped(keys);
+        clearSelection();
+        await refresh();
+      },
+    },
+  ]}
+  columns={[
+    { key: "orderNumber", title: "Order #", summary: "count" },
+    { key: "totalAmount", title: "Total", type: "currency", currency: "EGP", summary: "sum" },
+  ]}
+/>
 ```
 
 ---

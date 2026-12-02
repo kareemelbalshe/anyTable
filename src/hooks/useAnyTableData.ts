@@ -3,6 +3,7 @@ import { ApiConfig, ApiFetcherParams, NormalizedApiResponse } from "../types/api
 import { ColumnDef, SortDirection } from "../types/column.types";
 import { normalizeApiResponse } from "../adapters/apiAdapter";
 import { filterRowsBySearch } from "../adapters/searchAdapter";
+import { filterRowsByColumns } from "../adapters/columnFilterAdapter";
 import { sortRows } from "../adapters/sortAdapter";
 
 export interface UseAnyTableDataParams<TData = any> {
@@ -10,6 +11,7 @@ export interface UseAnyTableDataParams<TData = any> {
   api?: ApiConfig<TData>;
   columns: ColumnDef<TData>[];
   searchQuery: string;
+  columnFilters?: Record<string, any>;
   sortBy: string | null;
   sortOrder: SortDirection;
   page: number;
@@ -23,6 +25,7 @@ export function useAnyTableData<TData = any>({
   api,
   columns,
   searchQuery,
+  columnFilters,
   sortBy,
   sortOrder,
   page,
@@ -42,6 +45,10 @@ export function useAnyTableData<TData = any>({
   const abortControllerRef = useRef<AbortController | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
+  const columnFiltersJson = useMemo(
+    () => JSON.stringify(columnFilters || {}),
+    [columnFilters]
+  );
 
   // Fetch Remote API
   const fetchData = useCallback(async () => {
@@ -64,6 +71,9 @@ export function useAnyTableData<TData = any>({
     const searchKey = paramNames.searchParam || "q";
     const sortByKey = paramNames.sortByParam || "sortBy";
     const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+    const filtersKey = paramNames.filtersParam || "filters";
+    const parsedFilters = JSON.parse(columnFiltersJson);
+    const hasFilters = Object.keys(parsedFilters).length > 0;
 
     const params: ApiFetcherParams = {
       [pageKey]: page,
@@ -73,6 +83,7 @@ export function useAnyTableData<TData = any>({
       ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
       ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
       ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+      ...(hasFilters ? { [filtersKey]: parsedFilters, filters: parsedFilters } : {}),
       ...(currentApi.params || {}),
     };
 
@@ -102,7 +113,7 @@ export function useAnyTableData<TData = any>({
         setLoading(false);
       }
     }
-  }, [isRemoteApi, page, pageSize, searchQuery, sortBy, sortOrder]);
+  }, [isRemoteApi, page, pageSize, searchQuery, sortBy, sortOrder, columnFiltersJson]);
 
   // Trigger fetch when parameters or manual counter changes
   useEffect(() => {
@@ -145,14 +156,18 @@ export function useAnyTableData<TData = any>({
       .filter((c) => c.searchable !== false)
       .map((c) => c.key);
 
-    const filtered = filterRowsBySearch(baseData, searchQuery, searchableKeys);
+    const searchFiltered = filterRowsBySearch(baseData, searchQuery, searchableKeys);
 
-    // Step B: Sorting
+    // Step B: Per-Column Filters
+    const parsedFilters = JSON.parse(columnFiltersJson);
+    const filtered = filterRowsByColumns(searchFiltered, parsedFilters, columns);
+
+    // Step C: Sorting
     const activeCol = columns.find((c) => c.key === sortBy);
     const customComparator = activeCol?.comparator;
     const sorted = sortRows(filtered, sortBy, sortOrder, customComparator);
 
-    // Step C: Pagination Slicing (bypass when pagination is disabled, e.g. virtualization)
+    // Step D: Pagination Slicing (bypass when pagination is disabled, e.g. virtualization)
     let displayRows: TData[];
     if (paginationEnabled) {
       const startIndex = (page - 1) * pageSize;
@@ -174,6 +189,7 @@ export function useAnyTableData<TData = any>({
     totalCount,
     columns,
     searchQuery,
+    columnFiltersJson,
     sortBy,
     sortOrder,
     page,

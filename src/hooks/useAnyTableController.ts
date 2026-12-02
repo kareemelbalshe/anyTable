@@ -22,6 +22,14 @@ export interface UseAnyTableControllerParams<TData = any> {
     scope?: ExportScope
   ) => Promise<void>;
   isExporting?: boolean;
+  setColumnFilter?: (key: string, value: any) => void;
+  clearColumnFilters?: () => void;
+  toggleColumnVisibility?: (key: string) => void;
+  setHiddenColumns?: (keys: string[]) => void;
+  resetColumnVisibility?: () => void;
+  toggleExpandRow?: (key: string | number) => void;
+  expandAllRows?: () => void;
+  collapseAllRows?: () => void;
 }
 
 export function useAnyTableController<TData = any>({
@@ -40,6 +48,14 @@ export function useAnyTableController<TData = any>({
   scrollToIndex,
   exportData,
   isExporting,
+  setColumnFilter,
+  clearColumnFilters,
+  toggleColumnVisibility,
+  setHiddenColumns,
+  resetColumnVisibility,
+  toggleExpandRow,
+  expandAllRows,
+  collapseAllRows,
 }: UseAnyTableControllerParams<TData>) {
   useImperativeHandle(
     tableRef,
@@ -50,6 +66,8 @@ export function useAnyTableController<TData = any>({
         resetSearch();
         resetSorting();
         clearSelection();
+        clearColumnFilters?.();
+        collapseAllRows?.();
       },
       resetSearch,
       resetSorting,
@@ -64,6 +82,14 @@ export function useAnyTableController<TData = any>({
       scrollToIndex,
       exportData,
       isExporting,
+      setColumnFilter,
+      clearColumnFilters,
+      toggleColumnVisibility,
+      setHiddenColumns,
+      resetColumnVisibility,
+      toggleExpandRow,
+      expandAllRows,
+      collapseAllRows,
     }),
     [
       refresh,
@@ -80,6 +106,14 @@ export function useAnyTableController<TData = any>({
       scrollToIndex,
       exportData,
       isExporting,
+      setColumnFilter,
+      clearColumnFilters,
+      toggleColumnVisibility,
+      setHiddenColumns,
+      resetColumnVisibility,
+      toggleExpandRow,
+      expandAllRows,
+      collapseAllRows,
     ]
   );
 }

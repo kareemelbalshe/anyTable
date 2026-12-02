@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { TableSearch } from "./TableSearch";
 import { TableMessages, enMessages } from "../i18n";
 import { ExportConfig, ExportScope } from "../types/table.types";
+import { ColumnDef } from "../types/column.types";
 
 export interface TableToolbarProps {
   displayTitle?: React.ReactNode;
@@ -22,6 +23,21 @@ export interface TableToolbarProps {
   isExporting?: boolean;
   hasSelectedRows?: boolean;
   dir?: "ltr" | "rtl" | "auto";
+  // Column Visibility
+  columnVisibilityEnabled?: boolean;
+  allColumns?: ColumnDef<any>[];
+  hiddenColumnKeys?: string[];
+  onToggleColumnVisibility?: (key: string) => void;
+  onResetColumnVisibility?: () => void;
+  allowResetColumns?: boolean;
+  isVisibilityModified?: boolean;
+  // Column Filters
+  columnFiltersEnabled?: boolean;
+  isFilterRowOpen?: boolean;
+  onToggleFilterRow?: () => void;
+  activeFilterCount?: number;
+  onClearColumnFilters?: () => void;
+  showClearFilters?: boolean;
 }
 
 export function TableToolbar({
@@ -43,10 +59,25 @@ export function TableToolbar({
   isExporting = false,
   hasSelectedRows = false,
   dir = "ltr",
+  columnVisibilityEnabled = false,
+  allColumns = [],
+  hiddenColumnKeys = [],
+  onToggleColumnVisibility,
+  onResetColumnVisibility,
+  allowResetColumns = true,
+  isVisibilityModified = false,
+  columnFiltersEnabled = false,
+  isFilterRowOpen = false,
+  onToggleFilterRow,
+  activeFilterCount = 0,
+  onClearColumnFilters,
+  showClearFilters = true,
 }: TableToolbarProps) {
   const isRtl = dir === "rtl";
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showColumnsMenu, setShowColumnsMenu] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const columnsMenuRef = useRef<HTMLDivElement | null>(null);
 
   const hasExport = Boolean(exportable && onExport);
   const allowCsv = typeof exportable === "object" ? exportable.csv !== false : true;
@@ -63,14 +94,20 @@ export function TableToolbar({
       ) {
         setShowExportMenu(false);
       }
+      if (
+        columnsMenuRef.current &&
+        !columnsMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowColumnsMenu(false);
+      }
     }
-    if (showExportMenu) {
+    if (showExportMenu || showColumnsMenu) {
       document.addEventListener("mousedown", handleClickOutside);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [showExportMenu]);
+  }, [showExportMenu, showColumnsMenu]);
 
   const showToolbar = Boolean(
     displayTitle ||
@@ -78,8 +115,15 @@ export function TableToolbar({
       isSearchEnabled ||
       headerActions ||
       add ||
-      hasExport
+      hasExport ||
+      columnVisibilityEnabled ||
+      columnFiltersEnabled
   );
+
+  const hiddenSet = new Set(hiddenColumnKeys);
+  const visibleCount = allColumns.filter(
+    (c) => c.hideable === false || !hiddenSet.has(String(c.key))
+  ).length;
 
   if (!showToolbar) return null;
 
@@ -120,6 +164,147 @@ export function TableToolbar({
             isDebouncing={isDebouncing}
             placeholder={searchPlaceholder || messages.searchPlaceholder}
           />
+        )}
+
+        {/* Column Filters Toggle + Clear Badge */}
+        {columnFiltersEnabled && (
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleFilterRow}
+              aria-expanded={isFilterRowOpen}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition shadow-sm active:scale-95 cursor-pointer ${
+                isFilterRowOpen || activeFilterCount > 0
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-slate-700"
+              }`}
+              title={messages.filters}
+            >
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
+                />
+              </svg>
+              <span>{messages.filters}</span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-white text-[10px] font-bold">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            {showClearFilters && activeFilterCount > 0 && onClearColumnFilters && (
+              <button
+                type="button"
+                onClick={onClearColumnFilters}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-red-200 dark:border-red-900/40 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-100 dark:hover:bg-red-900/40 transition cursor-pointer"
+                title={messages.clearFilters}
+              >
+                <span>✕</span>
+                <span>{messages.clearFilters}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Column Visibility Toggle Dropdown */}
+        {columnVisibilityEnabled && (
+          <div className="relative inline-block" ref={columnsMenuRef}>
+            <button
+              type="button"
+              onClick={() => setShowColumnsMenu((prev) => !prev)}
+              aria-expanded={showColumnsMenu}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition shadow-sm active:scale-95 cursor-pointer ${
+                isVisibilityModified
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-slate-700"
+              }`}
+              title={messages.columns}
+            >
+              <svg
+                className="w-4 h-4"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 4H5a1 1 0 00-1 1v14a1 1 0 001 1h4m0-16v16m0-16h6m-6 16h6m0-16h4a1 1 0 011 1v14a1 1 0 01-1 1h-4m0-16v16"
+                />
+              </svg>
+              <span>{messages.columns}</span>
+              {isVisibilityModified && (
+                <span className="text-[10px] font-bold opacity-80">
+                  ({visibleCount}/{allColumns.length})
+                </span>
+              )}
+            </button>
+
+            {showColumnsMenu && (
+              <div
+                className={`absolute mt-1.5 w-56 rounded-xl border border-gray-100 dark:border-gray-800 bg-white dark:bg-slate-800 shadow-xl z-30 py-1.5 overflow-hidden any-table-fade-in ${
+                  isRtl ? "left-0" : "right-0"
+                }`}
+              >
+                <div className="max-h-64 overflow-y-auto px-1">
+                  {allColumns.map((col) => {
+                    const colKey = String(col.key);
+                    const isLocked = col.hideable === false;
+                    const isChecked = isLocked || !hiddenSet.has(colKey);
+                    const label =
+                      typeof col.title === "string" || typeof col.title === "number"
+                        ? col.title
+                        : colKey;
+
+                    return (
+                      <label
+                        key={colKey}
+                        className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition ${
+                          isLocked
+                            ? "opacity-50 cursor-not-allowed text-gray-400 dark:text-gray-500"
+                            : "cursor-pointer text-gray-700 dark:text-gray-200 hover:bg-primary/10 hover:text-primary"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          disabled={isLocked}
+                          onChange={() => onToggleColumnVisibility?.(colKey)}
+                          className="w-3.5 h-3.5 rounded border-gray-300 dark:border-gray-600 text-primary focus:ring-primary/30 cursor-pointer disabled:cursor-not-allowed"
+                        />
+                        <span className="truncate">{label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                {allowResetColumns && isVisibilityModified && onResetColumnVisibility && (
+                  <div className="border-t border-gray-100 dark:border-gray-800 mt-1 pt-1 px-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onResetColumnVisibility();
+                        setShowColumnsMenu(false);
+                      }}
+                      className="w-full text-center px-3 py-1.5 rounded-lg text-xs font-bold text-primary hover:bg-primary/10 transition cursor-pointer"
+                    >
+                      ↺ {messages.resetColumns}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Built-in Export Button */}

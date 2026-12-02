@@ -4,6 +4,7 @@ export interface ApiFetcherParams {
   search?: string;
   sortBy?: string;
   sortOrder?: "asc" | "desc";
+  filters?: Record<string, any>;
   [key: string]: any;
 }
 
@@ -55,6 +56,7 @@ export interface ApiParamNames {
   searchParam?: string; // default: 'search' or 'q'
   sortByParam?: string; // default: 'sortBy'
   sortOrderParam?: string; // default: 'sortOrder'
+  filtersParam?: string; // default: 'filters'
 }
 
 export interface ApiConfig<TData = any> {

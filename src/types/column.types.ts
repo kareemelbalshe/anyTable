@@ -21,6 +21,13 @@ export type DataType =
 
 export type ColumnAlign = "left" | "center" | "right";
 export type SortDirection = "asc" | "desc" | null;
+export type ColumnFilterType = "text" | "select" | "number" | "boolean" | "date";
+export type ColumnSummaryType = "sum" | "avg" | "min" | "max" | "count";
+
+export interface ColumnFilterOption {
+  label: string;
+  value: string | number | boolean;
+}
 
 export interface CellRenderContext<TData> {
   row: TData;
@@ -159,4 +166,59 @@ export interface ColumnDef<TData = any, TValue = any> {
    * Custom value transformer when exporting to CSV or JSON.
    */
   exportFormatter?: (value: any, row: TData, index: number) => string | number | null | undefined;
+
+  /**
+   * Whether this column can be toggled off via the column visibility menu. Defaults to true.
+   */
+  hideable?: boolean;
+
+  /**
+   * Whether this column starts hidden when columnVisibility is enabled. Defaults to false.
+   */
+  defaultHidden?: boolean;
+
+  /**
+   * Per-column filter configuration when columnFilters is enabled. Set false to disable, or specify input type.
+   */
+  filterable?: boolean | ColumnFilterType;
+
+  /**
+   * Explicit dropdown options when column filter type is 'select'.
+   */
+  filterOptions?: ColumnFilterOption[];
+
+  /**
+   * Custom placeholder text for this column's filter input.
+   */
+  filterPlaceholder?: string;
+
+  /**
+   * Enables inline cell editing when table onCellEdit is provided.
+   */
+  editable?: boolean | ((row: TData, index: number) => boolean);
+
+  /**
+   * Input editor type used during inline editing.
+   */
+  editType?: "text" | "number" | "select" | "boolean";
+
+  /**
+   * Options used when editType is 'select'.
+   */
+  editOptions?: ColumnFilterOption[];
+
+  /**
+   * Validation callback before committing an inline edit. Return error string or false to reject.
+   */
+  validateEdit?: (newValue: any, row: TData) => string | null | boolean;
+
+  /**
+   * Built-in summary aggregation ('sum' | 'avg' | 'min' | 'max' | 'count') or custom footer renderer.
+   */
+  summary?: ColumnSummaryType | ((values: any[], rows: TData[]) => React.ReactNode);
+
+  /**
+   * Optional label prefix shown before the computed summary value in the table footer.
+   */
+  summaryLabel?: string;
 }

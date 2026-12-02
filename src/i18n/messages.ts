@@ -30,6 +30,26 @@ export interface TableMessages {
   addRecord: string;
   clearSearch: string;
   loading: string;
+  columns: string;
+  resetColumns: string;
+  filters: string;
+  clearFilters: string;
+  filterPlaceholder: string;
+  filterAll: string;
+  filterTrue: string;
+  filterFalse: string;
+  expandRow: string;
+  collapseRow: string;
+  selectedCount: string;
+  clearSelection: string;
+  summaryTotal: string;
+  summarySum: string;
+  summaryAvg: string;
+  summaryMin: string;
+  summaryMax: string;
+  summaryCount: string;
+  editCellHint: string;
+  saving: string;
 }
 
 export const enMessages: TableMessages = {
@@ -64,6 +84,26 @@ export const enMessages: TableMessages = {
   addRecord: "Add",
   clearSearch: "Clear search",
   loading: "Loading...",
+  columns: "Columns",
+  resetColumns: "Reset Columns",
+  filters: "Filters",
+  clearFilters: "Clear Filters",
+  filterPlaceholder: "Filter...",
+  filterAll: "All",
+  filterTrue: "Yes",
+  filterFalse: "No",
+  expandRow: "Expand row",
+  collapseRow: "Collapse row",
+  selectedCount: "selected",
+  clearSelection: "Clear selection",
+  summaryTotal: "Summary",
+  summarySum: "Sum",
+  summaryAvg: "Avg",
+  summaryMin: "Min",
+  summaryMax: "Max",
+  summaryCount: "Count",
+  editCellHint: "Double-click to edit",
+  saving: "Saving...",
 };
 
 export const arMessages: TableMessages = {
@@ -98,6 +138,26 @@ export const arMessages: TableMessages = {
   addRecord: "إضافة",
   clearSearch: "مسح البحث",
   loading: "جاري التحميل...",
+  columns: "الأعمدة",
+  resetColumns: "إعادة تعيين الأعمدة",
+  filters: "الفلاتر",
+  clearFilters: "مسح الفلاتر",
+  filterPlaceholder: "تصفية...",
+  filterAll: "الكل",
+  filterTrue: "نعم",
+  filterFalse: "لا",
+  expandRow: "توسيع الصف",
+  collapseRow: "طي الصف",
+  selectedCount: "محدد",
+  clearSelection: "إلغاء التحديد",
+  summaryTotal: "الإجمالي",
+  summarySum: "المجموع",
+  summaryAvg: "المتوسط",
+  summaryMin: "الأدنى",
+  summaryMax: "الأعلى",
+  summaryCount: "العدد",
+  editCellHint: "انقر مرتين للتعديل",
+  saving: "جاري الحفظ...",
 };
 
 export function resolveMessages(

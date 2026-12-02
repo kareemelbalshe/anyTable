@@ -211,12 +211,50 @@ export async function fetchEnterpriseOrdersApi(
     );
   }
 
-  // 2. Extra Filter Param (e.g. status filter)
+  // 2. Extra Filter Param & Per-Column Filters
   if (params.fulfillmentStatus) {
     results = results.filter((o) => o.fulfillmentStatus === params.fulfillmentStatus);
   }
   if (params.tier) {
     results = results.filter((o) => o.customer.tier === params.tier);
+  }
+  if (params.filters && typeof params.filters === "object") {
+    for (const [key, rawVal] of Object.entries(params.filters)) {
+      if (rawVal === undefined || rawVal === null || rawVal === "") continue;
+      const valStr = String(rawVal).trim();
+      if (key === "orderNumber") {
+        results = results.filter((o) =>
+          o.orderNumber.toLowerCase().includes(valStr.toLowerCase())
+        );
+      } else if (key === "customer.name") {
+        results = results.filter((o) =>
+          o.customer.name.toLowerCase().includes(valStr.toLowerCase())
+        );
+      } else if (key === "paymentStatus") {
+        results = results.filter((o) => o.paymentStatus === valStr);
+      } else if (key === "fulfillmentStatus") {
+        results = results.filter((o) => o.fulfillmentStatus === valStr);
+      } else if (key === "shippingAddress.city") {
+        results = results.filter((o) =>
+          o.shippingAddress.city.toLowerCase().includes(valStr.toLowerCase())
+        );
+      } else if (key === "totalAmount") {
+        const match = valStr.match(/^(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)$/);
+        if (match) {
+          const op = match[1];
+          const target = Number(match[2]);
+          results = results.filter((o) => {
+            if (op === ">=") return o.totalAmount >= target;
+            if (op === "<=") return o.totalAmount <= target;
+            if (op === ">") return o.totalAmount > target;
+            if (op === "<") return o.totalAmount < target;
+            return o.totalAmount === target;
+          });
+        } else {
+          results = results.filter((o) => String(o.totalAmount).includes(valStr));
+        }
+      }
+    }
   }
 
   // 3. Sorting

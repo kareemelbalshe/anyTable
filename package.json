@@ -1,7 +1,7 @@
 {
   "name": "@kareemelbalshe/any-table",
-  "version": "1.3.0",
-  "description": "Zero-config, zero-dependency smart data table for React (16.8+ to 19+) with 100k+ DOM virtualization, 3-tier REST API auto-detection, built-in CSV/Excel export, first-class RTL & Arabic, column resizing, pinning, and headless hook.",
+  "version": "1.4.0",
+  "description": "Zero-config, zero-dependency smart data table for React (16.8+ to 19+) with 100k+ DOM virtualization, 3-tier REST API auto-detection, per-column filters, column visibility persistence, expandable rows, inline cell editing, bulk actions, summary footer, CSV/Excel export, and first-class RTL & Arabic.",
   "keywords": [
     "react",
     "table",
@@ -12,6 +12,13 @@
     "pagination",
     "sorting",
     "search",
+    "column-filters",
+    "column-visibility",
+    "expandable-rows",
+    "master-detail",
+    "inline-editing",
+    "bulk-actions",
+    "table-aggregation",
     "auto-columns",
     "typescript",
     "react-table",

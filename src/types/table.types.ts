@@ -13,6 +13,7 @@ export interface ExportContext<TData = any> {
   search: string;
   sortBy: string | null;
   sortOrder: SortDirection;
+  filters?: Record<string, any>;
   params?: Record<string, any>;
   currentPageRows: TData[];
   selectedRows: TData[];
@@ -120,6 +121,56 @@ export interface VirtualizedConfig {
   overscan?: number;
 }
 
+export interface ColumnVisibilityConfig {
+  enabled?: boolean;
+  storageKey?: string;
+  defaultHiddenColumns?: string[];
+  onVisibilityChange?: (hiddenColumns: string[], visibleColumns: string[]) => void;
+  allowReset?: boolean;
+}
+
+export interface ColumnFiltersConfig {
+  enabled?: boolean;
+  mode?: "client" | "server" | "auto";
+  defaultFilters?: Record<string, any>;
+  defaultOpen?: boolean;
+  onFilterChange?: (filters: Record<string, any>) => void;
+  showClearAll?: boolean;
+}
+
+export interface ExpandableConfig<TData = any> {
+  render: (row: TData, index: number) => React.ReactNode;
+  rowExpandable?: (row: TData, index: number) => boolean;
+  defaultExpandedKeys?: (string | number)[];
+  expandRowByClick?: boolean;
+  accordion?: boolean;
+  onExpandChange?: (expandedKeys: (string | number)[]) => void;
+}
+
+export interface CellEditParams<TData = any> {
+  row: TData;
+  rowKey: string | number;
+  columnKey: string;
+  oldValue: any;
+  newValue: any;
+  rowIndex: number;
+}
+
+export interface BulkAction<TData = any> {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  variant?: "primary" | "danger" | "warning" | "success" | "neutral";
+  onClick: (
+    selectedRows: TData[],
+    selectedKeys: (string | number)[],
+    context: {
+      clearSelection: () => void;
+      refresh: () => Promise<void>;
+    }
+  ) => Promise<void> | void;
+}
+
 export interface TableState<TData = any> {
   data: TData[];
   loading: boolean;
@@ -131,6 +182,9 @@ export interface TableState<TData = any> {
   search: string;
   sortBy: string | null;
   sortOrder: SortDirection;
+  filters?: Record<string, any>;
+  hiddenColumns?: string[];
+  expandedRowKeys?: (string | number)[];
   selectedRowKeys: (string | number)[];
   selectedRows: TData[];
   isServerMode: boolean;
@@ -216,6 +270,46 @@ export interface TableInstance<TData = any> {
    * Whether an export operation is currently fetching data or generating a file.
    */
   isExporting?: boolean;
+
+  /**
+   * Programmatically sets a single column filter value.
+   */
+  setColumnFilter?: (key: string, value: any) => void;
+
+  /**
+   * Clears all active per-column filters.
+   */
+  clearColumnFilters?: () => void;
+
+  /**
+   * Toggles visibility of a column by its key.
+   */
+  toggleColumnVisibility?: (key: string) => void;
+
+  /**
+   * Sets the list of hidden column keys directly.
+   */
+  setHiddenColumns?: (keys: string[]) => void;
+
+  /**
+   * Resets column visibility to initial defaults and clears persisted storage.
+   */
+  resetColumnVisibility?: () => void;
+
+  /**
+   * Toggles expansion state of a row by its key.
+   */
+  toggleExpandRow?: (key: string | number) => void;
+
+  /**
+   * Expands all currently loaded rows.
+   */
+  expandAllRows?: () => void;
+
+  /**
+   * Collapses all expanded rows.
+   */
+  collapseAllRows?: () => void;
 }
 
 export interface AnyTableProps<TData = any> {
@@ -430,6 +524,37 @@ export interface AnyTableProps<TData = any> {
    * Enables interactive column width resizing handles on the table header. Defaults to false.
    */
   resizableColumns?: boolean;
+
+  /**
+   * Enables column visibility toggle menu in the toolbar with optional localStorage persistence.
+   */
+  columnVisibility?: boolean | ColumnVisibilityConfig;
+
+  /**
+   * Enables smart per-column filter inputs/dropdowns below the header row.
+   */
+  columnFilters?: boolean | ColumnFiltersConfig;
+
+  /**
+   * Enables expandable Master-Detail rows with custom detail panel rendering.
+   */
+  expandable?: ExpandableConfig<TData>;
+
+  /**
+   * Callback invoked when an editable cell value is committed (double-click or Enter).
+   * Return `false` or reject to cancel the edit.
+   */
+  onCellEdit?: (params: CellEditParams<TData>) => Promise<void | boolean> | void | boolean;
+
+  /**
+   * Contextual bulk action buttons rendered when rows are selected (`selectable=true`).
+   */
+  bulkActions?: BulkAction<TData>[];
+
+  /**
+   * Controls whether the summary/aggregation footer row renders when columns define `summary`. Defaults to true.
+   */
+  showSummary?: boolean;
 
   // ==========================================
   // BACKWARD COMPATIBILITY PROPS (Legacy Wasel)

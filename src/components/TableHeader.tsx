@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from "react";
-import { ColumnDef, SortDirection } from "../types/column.types";
+import { ColumnDef, ColumnFilterOption, SortDirection } from "../types/column.types";
 import { useAnyTableTheme } from "../theme/themeContext";
 import { TableMessages, enMessages } from "../i18n";
 
@@ -11,6 +11,7 @@ export interface TableHeaderProps<TData = any> {
   sortBy?: string | null;
   sortOrder?: SortDirection;
   onSort?: (key: string) => void;
+  hasExpandable?: boolean;
   selectable?: boolean;
   allSelected?: boolean;
   isIndeterminate?: boolean;
@@ -23,6 +24,11 @@ export interface TableHeaderProps<TData = any> {
   columnWidths?: Record<string, number>;
   onResizeColumn?: (key: string, width: number) => void;
   pinnedStyles?: Record<string, React.CSSProperties>;
+  // Per-Column Filters
+  showColumnFilters?: boolean;
+  columnFilters?: Record<string, any>;
+  onColumnFilterChange?: (key: string, value: any) => void;
+  autoFilterOptionsByCol?: Record<string, ColumnFilterOption[]>;
 }
 
 export function TableHeader<TData = any>({
@@ -33,6 +39,7 @@ export function TableHeader<TData = any>({
   sortBy,
   sortOrder,
   onSort,
+  hasExpandable = false,
   selectable,
   allSelected,
   isIndeterminate,
@@ -45,6 +52,10 @@ export function TableHeader<TData = any>({
   columnWidths = {},
   onResizeColumn,
   pinnedStyles = {},
+  showColumnFilters = false,
+  columnFilters = {},
+  onColumnFilterChange,
+  autoFilterOptionsByCol = {},
 }: TableHeaderProps<TData>) {
   const theme = useAnyTableTheme();
   const isRtl = dir === "rtl";
@@ -109,6 +120,18 @@ export function TableHeader<TData = any>({
       } ${headerClassName}`}
     >
       <tr>
+        {/* Expand Toggle Column Spacer */}
+        {hasExpandable && (
+          <th
+            style={{
+              width: 40,
+              minWidth: 40,
+              backgroundColor: theme.colors?.theadBg || undefined,
+            }}
+            className="w-10 px-2 py-3.5 text-center align-middle"
+          />
+        )}
+
         {/* Checkbox Select All Column */}
         {selectable && (
           <th
@@ -269,6 +292,123 @@ export function TableHeader<TData = any>({
           </th>
         )}
       </tr>
+
+      {/* Secondary Per-Column Filter Row */}
+      {showColumnFilters && (
+        <tr className="bg-gray-50/60 dark:bg-slate-800/50 border-t border-gray-200/70 dark:border-gray-700/70">
+          {hasExpandable && <th className="w-10 px-2 py-2" />}
+          {selectable && <th className="w-11 px-4 py-2" />}
+
+          {columns.map((col) => {
+            const colKey = String(col.key);
+            const isFilterable = col.filterable !== false;
+            const pinnedStyle = pinnedStyles[colKey];
+            const isPinned = Boolean(pinnedStyle);
+            const activeValue = columnFilters[colKey] ?? "";
+
+            const cellStyle: React.CSSProperties = {
+              width: columnWidths[colKey] ?? col.width,
+              minWidth: col.minWidth,
+              maxWidth: col.maxWidth,
+              ...(isPinned ? pinnedStyle : {}),
+              zIndex: isPinned ? (sticky ? 15 : 8) : undefined,
+              backgroundColor: isPinned
+                ? theme.colors?.theadBg || (theme.colors?.tableBg ?? undefined)
+                : undefined,
+            };
+
+            if (!isFilterable) {
+              return (
+                <th
+                  key={`filter-${colKey}`}
+                  style={cellStyle}
+                  className="px-3 py-2"
+                />
+              );
+            }
+
+            const isBooleanCol =
+              col.filterable === "boolean" || col.type === "boolean";
+            const explicitSelectOptions = col.filterOptions;
+            const statusOptions: ColumnFilterOption[] | undefined = col.statusMap
+              ? Object.entries(col.statusMap).map(([val, cfg]) => ({
+                  value: val,
+                  label: cfg.label || val,
+                }))
+              : undefined;
+            const autoOptions = autoFilterOptionsByCol[colKey];
+
+            const selectOptions: ColumnFilterOption[] | undefined = isBooleanCol
+              ? [
+                  { label: messages.filterTrue, value: "true" },
+                  { label: messages.filterFalse, value: "false" },
+                ]
+              : explicitSelectOptions ||
+                (col.filterable === "select" || col.type === "status"
+                  ? statusOptions || autoOptions
+                  : undefined);
+
+            const isDateCol = col.filterable === "date" || col.type === "date";
+
+            return (
+              <th
+                key={`filter-${colKey}`}
+                style={cellStyle}
+                className={`px-3 py-2 font-normal ${
+                  isPinned
+                    ? isRtl
+                      ? "border-l border-gray-200/80 dark:border-gray-700/80"
+                      : "border-r border-gray-200/80 dark:border-gray-700/80"
+                    : ""
+                }`}
+              >
+                {selectOptions && selectOptions.length > 0 ? (
+                  <select
+                    aria-label={`${messages.filters} ${typeof col.title === "string" ? col.title : colKey}`}
+                    value={String(activeValue)}
+                    onChange={(e) =>
+                      onColumnFilterChange?.(colKey, e.target.value)
+                    }
+                    className="w-full min-w-[90px] px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
+                  >
+                    <option value="">{messages.filterAll}</option>
+                    {selectOptions.map((opt) => (
+                      <option key={String(opt.value)} value={String(opt.value)}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="relative flex items-center">
+                    <input
+                      type={isDateCol ? "date" : "text"}
+                      aria-label={`${messages.filters} ${typeof col.title === "string" ? col.title : colKey}`}
+                      value={String(activeValue)}
+                      placeholder={col.filterPlaceholder || messages.filterPlaceholder}
+                      onChange={(e) =>
+                        onColumnFilterChange?.(colKey, e.target.value)
+                      }
+                      className="w-full min-w-[90px] px-2.5 py-1.5 pe-6 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-900 text-xs text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-primary/30"
+                    />
+                    {activeValue !== "" && (
+                      <button
+                        type="button"
+                        onClick={() => onColumnFilterChange?.(colKey, "")}
+                        className="absolute end-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 text-xs leading-none p-0.5 cursor-pointer"
+                        title={messages.clearFilters}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                )}
+              </th>
+            );
+          })}
+
+          {hasActions && <th className="px-4 py-2" />}
+        </tr>
+      )}
     </thead>
   );
 }

@@ -38,11 +38,11 @@ export const DemoHeader: React.FC<DemoHeaderProps> = ({
               <h1 className="text-lg sm:text-xl font-black tracking-tight text-gray-900 dark:text-white flex items-center gap-2">
                 AnyTable
                 <span className="text-[10px] sm:text-xs bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold px-2 py-0.5 rounded-full border border-emerald-500/30">
-                  v1.2.0
+                  v1.4.0
                 </span>
               </h1>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 font-medium hidden sm:block">
-                Smart Autonomous React Data Table • 100k Rows • RTL • Export
+                Smart React Data Table • 100k Rows • Column Filters • Inline Edit • RTL
               </p>
             </div>
           </a>
@@ -115,7 +115,7 @@ export const DemoHeader: React.FC<DemoHeaderProps> = ({
             title="View on npm registry"
           >
             <span className="font-mono font-black text-sm leading-none">npm</span>
-            <span className="hidden sm:inline">v1.2.0</span>
+            <span className="hidden sm:inline">v1.4.0</span>
           </a>
 
           {/* Official Repo Link */}

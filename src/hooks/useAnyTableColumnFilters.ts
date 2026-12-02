@@ -1,0 +1,108 @@
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { ColumnFiltersConfig } from "../types/table.types";
+import { cleanActiveFilters } from "../adapters/columnFilterAdapter";
+
+export interface UseAnyTableColumnFiltersParams {
+  config?: boolean | ColumnFiltersConfig;
+  debounceMs?: number;
+}
+
+export function useAnyTableColumnFilters({
+  config,
+  debounceMs = 250,
+}: UseAnyTableColumnFiltersParams = {}) {
+  const filtersConfig = useMemo<ColumnFiltersConfig>(() => {
+    if (typeof config === "object" && config !== null) return config;
+    return {};
+  }, [config]);
+
+  const enabled = useMemo(() => {
+    if (typeof config === "object" && config !== null) {
+      return config.enabled !== false;
+    }
+    return Boolean(config);
+  }, [config]);
+
+  const [filters, setFilters] = useState<Record<string, any>>(
+    () => filtersConfig.defaultFilters || {}
+  );
+  const [debouncedFilters, setDebouncedFilters] = useState<Record<string, any>>(
+    () => cleanActiveFilters(filtersConfig.defaultFilters || {})
+  );
+  const [isFilterRowOpen, setIsFilterRowOpen] = useState<boolean>(() => {
+    if (typeof config === "object" && config !== null && config.defaultOpen !== undefined) {
+      return config.defaultOpen;
+    }
+    return Boolean(config);
+  });
+
+  useEffect(() => {
+    if (!enabled) {
+      setIsFilterRowOpen(false);
+    } else if (
+      typeof config === "object" &&
+      config !== null &&
+      config.defaultOpen !== undefined
+    ) {
+      setIsFilterRowOpen(config.defaultOpen);
+    } else {
+      setIsFilterRowOpen(true);
+    }
+  }, [enabled, config]);
+
+  const onFilterChangeRef = useRef(filtersConfig.onFilterChange);
+  onFilterChangeRef.current = filtersConfig.onFilterChange;
+
+  useEffect(() => {
+    const cleaned = cleanActiveFilters(filters);
+    const timer = setTimeout(() => {
+      setDebouncedFilters(cleaned);
+      onFilterChangeRef.current?.(cleaned);
+    }, debounceMs);
+
+    return () => clearTimeout(timer);
+  }, [filters, debounceMs]);
+
+  const setColumnFilter = useCallback((key: string, value: any) => {
+    setFilters((prev) => {
+      const next = { ...prev };
+      if (value === undefined || value === null || value === "") {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
+      return next;
+    });
+  }, []);
+
+  const clearColumnFilters = useCallback(() => {
+    setFilters({});
+    setDebouncedFilters({});
+    onFilterChangeRef.current?.({});
+  }, []);
+
+  const toggleFilterRow = useCallback(() => {
+    setIsFilterRowOpen((prev) => !prev);
+  }, []);
+
+  const activeFilters = useMemo(() => cleanActiveFilters(filters), [filters]);
+  const activeFilterCount = useMemo(
+    () => Object.keys(activeFilters).length,
+    [activeFilters]
+  );
+
+  return {
+    enabled,
+    mode: filtersConfig.mode || "auto",
+    showClearAll: filtersConfig.showClearAll !== false,
+    filters,
+    activeFilters,
+    debouncedActiveFilters: debouncedFilters,
+    activeFilterCount,
+    isFilterRowOpen,
+    setIsFilterRowOpen,
+    toggleFilterRow,
+    setColumnFilter,
+    clearColumnFilters,
+  };
+}

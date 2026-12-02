@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import {
   AnyTableProps,
   TableState,
@@ -6,6 +6,7 @@ import {
   ExportScope,
   ExportContext,
 } from "../types/table.types";
+import { ColumnFilterOption } from "../types/column.types";
 import { ApiFetcherParams } from "../types/api.types";
 import { normalizeApiResponse } from "../adapters/apiAdapter";
 import { resolveColumns } from "../columns/columnResolver";
@@ -18,6 +19,9 @@ import { useAnyTableData } from "../hooks/useAnyTableData";
 import { useAnyTableController } from "../hooks/useAnyTableController";
 import { useAnyTableSelection } from "../hooks/useAnyTableSelection";
 import { useAnyTableVirtualizer } from "../hooks/useAnyTableVirtualizer";
+import { useAnyTableColumnVisibility } from "../hooks/useAnyTableColumnVisibility";
+import { useAnyTableColumnFilters } from "../hooks/useAnyTableColumnFilters";
+import { useAnyTableExpand } from "../hooks/useAnyTableExpand";
 import { AnyTableThemeProvider, useAnyTableTheme } from "../theme/themeContext";
 import { TableToolbar } from "./TableToolbar";
 import { TableHeader } from "./TableHeader";
@@ -26,6 +30,8 @@ import { TablePagination } from "./TablePagination";
 import { TableSkeleton } from "./TableSkeleton";
 import { TableEmptyState } from "./TableEmptyState";
 import { TableErrorState } from "./TableErrorState";
+import { TableBulkBar } from "./TableBulkBar";
+import { TableFooter } from "./TableFooter";
 import { getNestedValue } from "../adapters/objectUtils";
 import { resolveMessages } from "../i18n";
 import { exportToCsv, exportToJson } from "../export/exportEngine";
@@ -74,6 +80,12 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     messages: customMessages,
     exportable = false,
     resizableColumns = false,
+    columnVisibility,
+    columnFilters,
+    expandable,
+    onCellEdit,
+    bulkActions,
+    showSummary = true,
 
     // Legacy Wasel Props
     thead,
@@ -131,6 +143,36 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       return !col.hidden;
     });
   }, [resolvedData, rawColumns, autoColumns, thead, headerData]);
+
+  // 2b. Column Visibility & Column Filters Hooks
+  const {
+    enabled: isColumnVisibilityEnabled,
+    allowReset: allowResetColumns,
+    hiddenColumnKeys,
+    visibleColumns,
+    allColumns: visibilityAllColumns,
+    toggleColumnVisibility,
+    setHiddenColumns,
+    resetColumnVisibility,
+    isModified: isVisibilityModified,
+  } = useAnyTableColumnVisibility<TData>({
+    columns: resolvedColumns,
+    config: columnVisibility,
+  });
+
+  const {
+    enabled: isColumnFiltersEnabled,
+    showClearAll: showClearFilters,
+    filters: columnFilterValues,
+    debouncedActiveFilters,
+    activeFilterCount,
+    isFilterRowOpen,
+    toggleFilterRow,
+    setColumnFilter,
+    clearColumnFilters,
+  } = useAnyTableColumnFilters({
+    config: columnFilters,
+  });
 
   // 3. Column Width Resizing State
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
@@ -258,6 +300,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     api,
     columns: resolvedColumns,
     searchQuery: debouncedSearch,
+    columnFilters: debouncedActiveFilters,
     sortBy,
     sortOrder,
     page: activePage,
@@ -285,6 +328,71 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       setActivePageSize(newPageSize);
     },
   });
+
+  // Reset pagination to page 1 when search or column filters change (skip initial mount)
+  const setPageRef = useRef(setPage);
+  setPageRef.current = setPage;
+  const debouncedFiltersJson = useMemo(
+    () => JSON.stringify(debouncedActiveFilters),
+    [debouncedActiveFilters]
+  );
+  const isFirstFilterMountRef = useRef(true);
+  useEffect(() => {
+    if (isFirstFilterMountRef.current) {
+      isFirstFilterMountRef.current = false;
+      return;
+    }
+    setActivePage(1);
+    setPageRef.current(1);
+  }, [debouncedSearch, debouncedFiltersJson]);
+
+  // 7b. Expandable Rows Hook
+  const {
+    enabled: hasExpandable,
+    expandedKeys,
+    expandedKeyList,
+    isRowExpandable,
+    toggleExpandRow,
+    expandAllRows,
+    collapseAllRows,
+  } = useAnyTableExpand<TData>({
+    config: expandable,
+    rows,
+    rowKeyResolver,
+  });
+
+  // Auto-derive select filter options from local data when column is select/status without explicit filterOptions
+  const autoFilterOptionsByCol = useMemo(() => {
+    const map: Record<string, ColumnFilterOption[]> = {};
+    if (!isColumnFiltersEnabled || !resolvedData || resolvedData.length === 0) {
+      return map;
+    }
+    for (const col of resolvedColumns) {
+      if (
+        (col.filterable === "select" || col.type === "status") &&
+        !col.filterOptions &&
+        !col.statusMap
+      ) {
+        const seen = new Set<string>();
+        const opts: ColumnFilterOption[] = [];
+        for (const r of resolvedData) {
+          const val = getNestedValue(r, col.key);
+          if (val !== undefined && val !== null && val !== "") {
+            const strVal = String(val);
+            if (!seen.has(strVal)) {
+              seen.add(strVal);
+              opts.push({ label: strVal, value: strVal });
+            }
+          }
+          if (opts.length >= 50) break;
+        }
+        if (opts.length > 0) {
+          map[String(col.key)] = opts;
+        }
+      }
+    }
+    return map;
+  }, [isColumnFiltersEnabled, resolvedData, resolvedColumns]);
 
   // 8. Virtualization Hook
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -337,7 +445,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
   // 10. Column Pinning Offsets
   const hasActions = resolvedActions.length > 0;
   const pinnedStyles = useMemo(() => {
-    return computePinnedStyles(resolvedColumns, {
+    return computePinnedStyles(visibleColumns, {
+      hasExpandable,
       selectable,
       hasActions,
       actionsWidth,
@@ -345,7 +454,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       isRtl: resolvedDir === "rtl",
     });
   }, [
-    resolvedColumns,
+    visibleColumns,
+    hasExpandable,
     selectable,
     hasActions,
     actionsWidth,
@@ -393,18 +503,19 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
             search: searchQuery,
             sortBy,
             sortOrder,
+            filters: debouncedActiveFilters,
             params: api?.params,
             currentPageRows: rows,
             selectedRows,
             selectedKeys: Array.from(selectedKeys),
             totalRecords,
-            columns: resolvedColumns,
+            columns: visibleColumns,
             defaultExport: (customRows, customName) => {
               const fname = customName || defaultName;
               if (format === "json") {
                 exportToJson(customRows, fname);
               } else {
-                exportToCsv(customRows, resolvedColumns, fname);
+                exportToCsv(customRows, visibleColumns, fname);
               }
             },
           };
@@ -420,7 +531,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         if (format === "json") {
           exportToJson(selectedRows, defaultName);
         } else {
-          exportToCsv(selectedRows, resolvedColumns, defaultName);
+          exportToCsv(selectedRows, visibleColumns, defaultName);
         }
         return;
       }
@@ -429,7 +540,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         if (format === "json") {
           exportToJson(rows, defaultName);
         } else {
-          exportToCsv(rows, resolvedColumns, defaultName);
+          exportToCsv(rows, visibleColumns, defaultName);
         }
         return;
       }
@@ -441,7 +552,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         if (format === "json") {
           exportToJson(targetRows, defaultName);
         } else {
-          exportToCsv(targetRows, resolvedColumns, defaultName);
+          exportToCsv(targetRows, visibleColumns, defaultName);
         }
         return;
       }
@@ -458,6 +569,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
             const searchKey = paramNames.searchParam || "q";
             const sortByKey = paramNames.sortByParam || "sortBy";
             const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+            const filtersKey = paramNames.filtersParam || "filters";
+            const hasFilters = Object.keys(debouncedActiveFilters).length > 0;
 
             const fetchParams: ApiFetcherParams = {
               [pageKey]: 1,
@@ -467,6 +580,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
               ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
               ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
               ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+              ...(hasFilters ? { [filtersKey]: debouncedActiveFilters, filters: debouncedActiveFilters } : {}),
               ...(api?.params || {}),
               all: true,
             };
@@ -478,6 +592,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
             const searchKey = paramNames.searchParam || "q";
             const sortByKey = paramNames.sortByParam || "sortBy";
             const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+            const filtersKey = paramNames.filtersParam || "filters";
+            const hasFilters = Object.keys(debouncedActiveFilters).length > 0;
 
             const fetchParams: ApiFetcherParams = {
               [pageKey]: 1,
@@ -487,6 +603,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
               ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
               ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
               ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+              ...(hasFilters ? { [filtersKey]: debouncedActiveFilters, filters: debouncedActiveFilters } : {}),
               ...(api.params || {}),
               all: true,
             };
@@ -498,7 +615,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
           if (format === "json") {
             exportToJson(rowsToExport, defaultName);
           } else {
-            exportToCsv(rowsToExport, resolvedColumns, defaultName);
+            exportToCsv(rowsToExport, visibleColumns, defaultName);
           }
         } finally {
           setIsExporting(false);
@@ -513,7 +630,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       if (format === "json") {
         exportToJson(rows, defaultName);
       } else {
-        exportToCsv(rows, resolvedColumns, defaultName);
+        exportToCsv(rows, visibleColumns, defaultName);
       }
     },
     [
@@ -523,6 +640,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       searchQuery,
       sortBy,
       sortOrder,
+      debouncedActiveFilters,
+      visibleColumns,
       api,
       rows,
       allFilteredRows,
@@ -549,6 +668,14 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     scrollToIndex,
     exportData: handleExport,
     isExporting,
+    setColumnFilter,
+    clearColumnFilters,
+    toggleColumnVisibility,
+    setHiddenColumns,
+    resetColumnVisibility,
+    toggleExpandRow,
+    expandAllRows,
+    collapseAllRows,
     getState: (): TableState<TData> => ({
       data: rows,
       loading,
@@ -560,6 +687,9 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       search: searchQuery,
       sortBy,
       sortOrder,
+      filters: debouncedActiveFilters,
+      hiddenColumns: hiddenColumnKeys,
+      expandedRowKeys: expandedKeyList,
       selectedRowKeys: Array.from(selectedKeys),
       selectedRows,
       isServerMode,
@@ -623,7 +753,33 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         isExporting={isExporting}
         hasSelectedRows={selectedRows.length > 0}
         dir={resolvedDir}
+        columnVisibilityEnabled={isColumnVisibilityEnabled}
+        allColumns={visibilityAllColumns}
+        hiddenColumnKeys={hiddenColumnKeys}
+        onToggleColumnVisibility={toggleColumnVisibility}
+        onResetColumnVisibility={resetColumnVisibility}
+        allowResetColumns={allowResetColumns}
+        isVisibilityModified={isVisibilityModified}
+        columnFiltersEnabled={isColumnFiltersEnabled}
+        isFilterRowOpen={isFilterRowOpen}
+        onToggleFilterRow={toggleFilterRow}
+        activeFilterCount={activeFilterCount}
+        onClearColumnFilters={clearColumnFilters}
+        showClearFilters={showClearFilters}
       />
+
+      {/* Contextual Bulk Actions Bar */}
+      {selectable && bulkActions && bulkActions.length > 0 && (
+        <TableBulkBar
+          selectedRows={selectedRows}
+          selectedKeys={Array.from(selectedKeys)}
+          bulkActions={bulkActions}
+          onClearSelection={clearSelection}
+          onRefresh={refresh}
+          messages={resolvedMessages}
+          dir={resolvedDir}
+        />
+      )}
 
       {/* Table Container Box */}
       <div
@@ -657,13 +813,14 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
           >
             {showHeader && (
               <TableHeader
-                columns={resolvedColumns}
+                columns={visibleColumns}
                 hasActions={hasActions}
                 actionsTitle={actionsTitle}
                 actionsWidth={actionsWidth}
                 sortBy={sortBy}
                 sortOrder={sortOrder}
                 onSort={isSortingEnabled ? toggleSort : undefined}
+                hasExpandable={hasExpandable}
                 selectable={selectable}
                 allSelected={allSelected}
                 isIndeterminate={isIndeterminate}
@@ -676,6 +833,10 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
                 columnWidths={columnWidths}
                 onResizeColumn={handleResizeColumn}
                 pinnedStyles={pinnedStyles}
+                showColumnFilters={isColumnFiltersEnabled && isFilterRowOpen}
+                columnFilters={columnFilterValues}
+                onColumnFilterChange={setColumnFilter}
+                autoFilterOptionsByCol={autoFilterOptionsByCol}
               />
             )}
 
@@ -686,7 +847,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
               ) : (
                 <TableSkeleton
                   columnsCount={
-                    resolvedColumns.length +
+                    visibleColumns.length +
+                    (hasExpandable ? 1 : 0) +
                     (selectable ? 1 : 0) +
                     (hasActions ? 1 : 0)
                   }
@@ -702,7 +864,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
                   title={emptyTitle}
                   description={emptyDescription}
                   colSpan={
-                    resolvedColumns.length +
+                    visibleColumns.length +
+                    (hasExpandable ? 1 : 0) +
                     (selectable ? 1 : 0) +
                     (hasActions ? 1 : 0)
                   }
@@ -711,29 +874,49 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
               )
             ) : (
               // Table Body
-              <TableBody
-                rows={displayRows}
-                columns={resolvedColumns}
-                actions={resolvedActions}
-                actionContext={actionContext}
-                rowKeyResolver={rowKeyResolver}
-                selectable={selectable}
-                selectedKeys={selectedKeys}
-                onToggleSelectRow={onToggleSelectRow}
-                onRowClick={onRowClick}
-                striped={striped}
-                hoverable={hoverable}
-                rowClassName={rowClassName}
-                isVirtualized={isVirtualized}
-                paddingTop={paddingTop}
-                paddingBottom={paddingBottom}
-                startIndex={startIndex}
-                pinnedStyles={pinnedStyles}
-                columnWidths={columnWidths}
-                dir={resolvedDir}
-                actionsWidth={actionsWidth}
-                messages={resolvedMessages}
-              />
+              <>
+                <TableBody
+                  rows={displayRows}
+                  columns={visibleColumns}
+                  actions={resolvedActions}
+                  actionContext={actionContext}
+                  rowKeyResolver={rowKeyResolver}
+                  selectable={selectable}
+                  selectedKeys={selectedKeys}
+                  onToggleSelectRow={onToggleSelectRow}
+                  onRowClick={onRowClick}
+                  striped={striped}
+                  hoverable={hoverable}
+                  rowClassName={rowClassName}
+                  isVirtualized={isVirtualized}
+                  paddingTop={paddingTop}
+                  paddingBottom={paddingBottom}
+                  startIndex={startIndex}
+                  pinnedStyles={pinnedStyles}
+                  columnWidths={columnWidths}
+                  dir={resolvedDir}
+                  actionsWidth={actionsWidth}
+                  messages={resolvedMessages}
+                  expandable={expandable}
+                  expandedKeys={expandedKeys}
+                  isRowExpandable={isRowExpandable}
+                  onToggleExpandRow={toggleExpandRow}
+                  onCellEdit={onCellEdit}
+                />
+                {showSummary !== false && (
+                  <TableFooter
+                    columns={visibleColumns}
+                    rows={isServerMode ? rows : allFilteredRows}
+                    hasExpandable={hasExpandable}
+                    selectable={selectable}
+                    hasActions={hasActions}
+                    pinnedStyles={pinnedStyles}
+                    columnWidths={columnWidths}
+                    dir={resolvedDir}
+                    messages={resolvedMessages}
+                  />
+                )}
+              </>
             )}
           </table>
         )}

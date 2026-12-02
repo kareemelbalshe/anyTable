@@ -7,6 +7,9 @@ import {
   ExportConfig,
   ExportScope,
   ExportContext,
+  ColumnVisibilityConfig,
+  ColumnFiltersConfig,
+  ExpandableConfig,
 } from "../types/table.types";
 import { ColumnDef } from "../types/column.types";
 import { ApiConfig, ApiFetcherParams } from "../types/api.types";
@@ -17,6 +20,9 @@ import { useAnyTableSorting } from "./useAnyTableSorting";
 import { useAnyTablePagination } from "./useAnyTablePagination";
 import { useAnyTableData } from "./useAnyTableData";
 import { useAnyTableSelection } from "./useAnyTableSelection";
+import { useAnyTableColumnVisibility } from "./useAnyTableColumnVisibility";
+import { useAnyTableColumnFilters } from "./useAnyTableColumnFilters";
+import { useAnyTableExpand } from "./useAnyTableExpand";
 import { exportToCsv, exportToJson } from "../export/exportEngine";
 import { getNestedValue } from "../adapters/objectUtils";
 
@@ -32,6 +38,9 @@ export interface UseAnyTableOptions<TData = any> {
   manualLoading?: boolean;
   onSelectionChange?: (selectedRows: TData[], selectedKeys: (string | number)[]) => void;
   exportable?: boolean | ExportConfig<TData>;
+  columnVisibility?: boolean | ColumnVisibilityConfig;
+  columnFilters?: boolean | ColumnFiltersConfig;
+  expandable?: ExpandableConfig<TData>;
 }
 
 export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}) {
@@ -47,6 +56,9 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     manualLoading,
     onSelectionChange,
     exportable,
+    columnVisibility: columnVisibilityConfig,
+    columnFilters: columnFiltersConfig,
+    expandable: expandableConfig,
   } = options;
 
   // 1. Resolve Columns
@@ -57,6 +69,15 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       autoColumns,
     });
   }, [directData, rawColumns, autoColumns]);
+
+  const columnVisibility = useAnyTableColumnVisibility<TData>({
+    columns: resolvedColumns,
+    config: columnVisibilityConfig,
+  });
+
+  const columnFilters = useAnyTableColumnFilters({
+    config: columnFiltersConfig,
+  });
 
   // 2. Resolve Row Key
   const rowKeyResolver = useCallback(
@@ -129,12 +150,19 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     api,
     columns: resolvedColumns,
     searchQuery: debouncedSearch,
+    columnFilters: columnFilters.debouncedActiveFilters,
     sortBy,
     sortOrder,
     page: activePage,
     pageSize: activePageSize,
     paginationEnabled,
     manualLoading,
+  });
+
+  const expandable = useAnyTableExpand<TData>({
+    config: expandableConfig,
+    rows,
+    rowKeyResolver,
   });
 
   const {
@@ -207,18 +235,19 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             search: searchQuery,
             sortBy,
             sortOrder,
+            filters: columnFilters.debouncedActiveFilters,
             params: api?.params,
             currentPageRows: rows,
             selectedRows,
             selectedKeys: Array.from(selectedKeys),
             totalRecords,
-            columns: resolvedColumns,
+            columns: columnVisibility.visibleColumns,
             defaultExport: (customRows, customName) => {
               const fname = customName || defaultFilename;
               if (format === "json") {
                 exportToJson(customRows, fname);
               } else {
-                exportToCsv(customRows, resolvedColumns, fname);
+                exportToCsv(customRows, columnVisibility.visibleColumns, fname);
               }
             },
           };
@@ -272,6 +301,8 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             const searchKey = paramNames.searchParam || "q";
             const sortByKey = paramNames.sortByParam || "sortBy";
             const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+            const filtersKey = paramNames.filtersParam || "filters";
+            const hasFilters = Object.keys(columnFilters.debouncedActiveFilters).length > 0;
 
             const fetchParams: ApiFetcherParams = {
               [pageKey]: 1,
@@ -281,6 +312,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
               ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
               ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
               ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+              ...(hasFilters ? { [filtersKey]: columnFilters.debouncedActiveFilters, filters: columnFilters.debouncedActiveFilters } : {}),
               ...(api?.params || {}),
               all: true,
             };
@@ -292,6 +324,8 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             const searchKey = paramNames.searchParam || "q";
             const sortByKey = paramNames.sortByParam || "sortBy";
             const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+            const filtersKey = paramNames.filtersParam || "filters";
+            const hasFilters = Object.keys(columnFilters.debouncedActiveFilters).length > 0;
 
             const fetchParams: ApiFetcherParams = {
               [pageKey]: 1,
@@ -301,6 +335,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
               ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
               ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
               ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+              ...(hasFilters ? { [filtersKey]: columnFilters.debouncedActiveFilters, filters: columnFilters.debouncedActiveFilters } : {}),
               ...(api.params || {}),
               all: true,
             };
@@ -336,6 +371,8 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       searchQuery,
       sortBy,
       sortOrder,
+      columnFilters.debouncedActiveFilters,
+      columnVisibility.visibleColumns,
       api,
       rows,
       allFilteredRows,
@@ -351,11 +388,14 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     clearSearch();
     resetSorting();
     clearSelection();
-  }, [resetPagination, clearSearch, resetSorting, clearSelection]);
+    columnFilters.clearColumnFilters();
+    expandable.collapseAllRows();
+  }, [resetPagination, clearSearch, resetSorting, clearSelection, columnFilters, expandable]);
 
   return {
     rows,
-    columns: resolvedColumns,
+    columns: columnVisibility.visibleColumns,
+    allColumns: resolvedColumns,
     totalRecords,
     loading,
     error,
@@ -399,6 +439,9 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       allSelected,
       isIndeterminate,
     },
+    columnVisibility,
+    columnFilters,
+    expandable,
     exportData,
   };
 }

@@ -4,6 +4,30 @@ All notable changes to **AnyTable** (`@kareemelbalshe/any-table`) are documented
 
 ---
 
+## [1.4.0] - 2026-12-02
+
+### 🌟 Enterprise Power Features & Workflow Suite (Zero Dependencies)
+- 👁️ **Column Visibility Toggle & `localStorage` Persistence (`columnVisibility`)**:
+  - Toolbar **Columns** dropdown with checkboxes, `col.hideable: false` lock protection, `col.defaultHidden`, and one-click **Reset Columns**.
+  - Automatic `localStorage` persistence via `columnVisibility={{ storageKey: "..." }}` and imperative ref APIs (`toggleColumnVisibility`, `setHiddenColumns`, `resetColumnVisibility`).
+- 🔍 **Smart Per-Column Filtering (`columnFilters`)**:
+  - Toggleable secondary filter row below table headers supporting **text**, **auto-populated status/select dropdowns**, **boolean**, **date**, and **numeric comparison operators** (`>=500`, `<=1000`, `>100`, `<50`, `=200`).
+  - Works seamlessly in both **Client Mode** and **Server Mode** (passes structured `filters` object to `api.fetcher` and automatically resets pagination to page 1).
+  - Imperative controls `setColumnFilter(key, val)` and `clearColumnFilters()`.
+- 📂 **Expandable Master-Detail Rows (`expandable`)**:
+  - Render nested sub-tables, order items, or detail cards inside expandable row panels via `expandable={{ render: (row) => ... }}`.
+  - Supports `accordion` mode (single expanded row at a time), `rowExpandable` predicate, `expandRowByClick`, `defaultExpandedKeys`, and imperative `toggleExpandRow`, `expandAllRows`, `collapseAllRows`.
+- ✏️ **Inline Cell Editing (`onCellEdit` + `col.editable`)**:
+  - Double-click any editable cell to edit inline using text, number, boolean, or select dropdown editors.
+  - Built-in validation (`col.validateEdit`), `Enter` to commit (async supported), `Escape` to cancel, and instant optimistic UI updates.
+- ⚡ **Contextual Bulk Actions Bar (`bulkActions`) & Summary Footer (`col.summary`)**:
+  - Floating contextual **Bulk Actions Bar** (`TableBulkBar`) appears automatically when rows are selected (`selectable`), with per-action async loading states and `clearSelection` / `refresh` context.
+  - Built-in **Summary / Aggregation Footer** (`<tfoot>`) supporting `"sum"`, `"avg"`, `"min"`, `"max"`, `"count"`, and custom aggregation functions over filtered records.
+- 🌍 **Full Arabic RTL & Headless Support**:
+  - Complete Arabic & English translations in `arMessages` / `enMessages` for all v1.4.0 controls, plus `columnVisibility`, `columnFilters`, and `expandable` exposed on `useAnyTable()`.
+
+---
+
 ## [1.3.0] - 2026-11-16
 
 ### 🌟 Enterprise Server-Side Export & Enhancements

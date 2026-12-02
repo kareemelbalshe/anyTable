@@ -2,6 +2,7 @@ import React from "react";
 import { ColumnDef } from "../types/column.types";
 
 export interface PinningOptions {
+  hasExpandable?: boolean;
   selectable?: boolean;
   hasActions?: boolean;
   actionsWidth?: number | string;
@@ -29,6 +30,7 @@ export function computePinnedStyles<TData = any>(
   options: PinningOptions = {}
 ): Record<string, React.CSSProperties> {
   const {
+    hasExpandable = false,
     selectable = false,
     hasActions = false,
     actionsWidth = 100,
@@ -39,7 +41,7 @@ export function computePinnedStyles<TData = any>(
   const result: Record<string, React.CSSProperties> = {};
 
   // 1. Calculate left pinned offsets
-  let leftOffset = selectable ? 44 : 0;
+  let leftOffset = (hasExpandable ? 40 : 0) + (selectable ? 44 : 0);
   for (let i = 0; i < columns.length; i++) {
     const col = columns[i];
     const key = String(col.key);

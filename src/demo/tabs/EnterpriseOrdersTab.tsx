@@ -131,10 +131,103 @@ export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
         preset={selectedPreset}
         tableRef={enterpriseTableRef}
         title="Enterprise Orders & Logistics Fulfillment"
-        subtitle="Full-featured enterprise table with server search, multi-tier status badges, instant PATCH switches, and invoice popups."
+        subtitle="v1.4.0 Showcase: Column Visibility, Per-Column Filters (try >=50000), Expandable Details, Double-Click Inline Editing, Bulk Actions & Summary Footer."
         rowKey="id"
         exportable={{ csv: true, json: true, filename: "enterprise-orders" }}
         resizableColumns={true}
+        columnVisibility={{ storageKey: "demo_enterprise_orders" }}
+        columnFilters={{ defaultOpen: true }}
+        expandable={{
+          render: (row) => (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-gray-200 dark:border-gray-800">
+                <div className="font-bold text-gray-900 dark:text-white mb-2">
+                  📦 Order Items ({row.itemCount})
+                </div>
+                <ul className="space-y-1.5 text-gray-600 dark:text-gray-300">
+                  {row.items.map((item) => (
+                    <li key={item.id} className="flex justify-between gap-2">
+                      <span className="truncate">{item.name} × {item.quantity}</span>
+                      <span className="font-mono font-bold shrink-0">
+                        {(item.unitPrice * item.quantity).toLocaleString()} EGP
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-gray-200 dark:border-gray-800">
+                <div className="font-bold text-gray-900 dark:text-white mb-2">
+                  🚚 Shipping & Address
+                </div>
+                <p className="text-gray-600 dark:text-gray-300">
+                  {row.shippingAddress.street}, {row.shippingAddress.city} ({row.shippingAddress.governorate})
+                </p>
+                <p className="text-gray-400 mt-1">
+                  Carrier: <strong className="text-gray-700 dark:text-gray-200">{row.carrier}</strong>
+                </p>
+                <p className="text-gray-400 mt-1">
+                  Payment: <strong className="text-gray-700 dark:text-gray-200">{row.paymentMethod}</strong>
+                </p>
+              </div>
+              <div className="bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-gray-200 dark:border-gray-800">
+                <div className="font-bold text-gray-900 dark:text-white mb-2">
+                  🧾 Financial Breakdown
+                </div>
+                <div className="flex justify-between text-gray-500">
+                  <span>Subtotal:</span>
+                  <span className="font-mono">{row.subtotal.toLocaleString()} EGP</span>
+                </div>
+                <div className="flex justify-between text-gray-500 mt-1">
+                  <span>VAT (14%):</span>
+                  <span className="font-mono">{row.tax.toLocaleString()} EGP</span>
+                </div>
+                <div className="flex justify-between text-gray-500 mt-1">
+                  <span>Shipping Fee:</span>
+                  <span className="font-mono">{row.shippingFee.toLocaleString()} EGP</span>
+                </div>
+                <div className="flex justify-between font-bold text-primary border-t border-gray-100 dark:border-gray-800 pt-1.5 mt-1.5">
+                  <span>Grand Total:</span>
+                  <span className="font-mono">{row.totalAmount.toLocaleString()} EGP</span>
+                </div>
+              </div>
+            </div>
+          ),
+        }}
+        onCellEdit={async ({ row, columnKey, newValue }) => {
+          if (columnKey === "fulfillmentStatus") {
+            row.fulfillmentStatus = newValue;
+          } else if (columnKey === "totalAmount") {
+            row.totalAmount = Number(newValue);
+          }
+          showToast(`Updated ${row.orderNumber} (${columnKey}) → ${newValue}`);
+          return true;
+        }}
+        bulkActions={[
+          {
+            id: "bulk-express",
+            label: "Mark Express Priority",
+            icon: "⚡",
+            variant: "warning",
+            onClick: (rows, _, ctx) => {
+              rows.forEach((r) => {
+                r.isExpressShipping = true;
+              });
+              showToast(`Marked ${rows.length} orders as Express Priority!`);
+              ctx.clearSelection();
+              ctx.refresh();
+            },
+          },
+          {
+            id: "bulk-export-selected",
+            label: "Export Selected CSV",
+            icon: "📥",
+            variant: "primary",
+            onClick: async (rows) => {
+              await enterpriseTableRef.current?.exportData?.("csv", "selected-orders", "selected");
+              showToast(`Exported ${rows.length} selected orders to CSV!`);
+            },
+          },
+        ]}
         actionsWidth={340}
         api={{
           fetcher: fetchEnterpriseOrdersApi,
@@ -176,6 +269,8 @@ export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
             width: 110,
             minWidth: 100,
             sortable: true,
+            hideable: false,
+            summary: "count",
             render: (val) => (
               <span className="font-mono font-bold text-xs text-primary bg-primary/10 px-2 py-1 rounded-lg border border-primary/20">
                 {val}
@@ -242,6 +337,10 @@ export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
             type: "currency",
             currency: "EGP",
             sortable: true,
+            editable: true,
+            filterPlaceholder: "e.g. >=50000",
+            summary: "sum",
+            validateEdit: (val) => (Number(val) <= 0 ? "Must be > 0" : true),
           },
           {
             key: "paymentStatus",
@@ -262,6 +361,8 @@ export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
             minWidth: 140,
             type: "status",
             sortable: true,
+            editable: true,
+            editType: "select",
             statusMap: {
               Delivered: { label: "Delivered", variant: "success" },
               "In Transit": { label: "In Transit", variant: "info" },
