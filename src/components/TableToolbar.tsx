@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { TableSearch } from "./TableSearch";
 import { TableMessages, enMessages } from "../i18n";
-import { ExportConfig, ExportScope } from "../types/table.types";
+import { ExportConfig, ExportFormat, ExportScope } from "../types/table.types";
 import { ColumnDef } from "../types/column.types";
 
 export interface TableToolbarProps {
@@ -13,14 +13,22 @@ export interface TableToolbarProps {
   clearSearch?: () => void;
   isDebouncing?: boolean;
   searchPlaceholder?: string;
+  searchSlot?: React.ComponentType<any>;
   headerActions?: React.ReactNode;
   add?: boolean;
   linkAdd?: string;
   addHandler?: () => void;
   messages?: TableMessages;
   exportable?: boolean | ExportConfig;
-  onExport?: (format: "csv" | "json", scope?: ExportScope) => void;
+  onExport?: (format: ExportFormat, scope?: ExportScope) => void;
   isExporting?: boolean;
+  printable?: boolean;
+  onPrint?: () => void;
+  showUndoRedo?: boolean;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
   hasSelectedRows?: boolean;
   dir?: "ltr" | "rtl" | "auto";
   // Column Visibility
@@ -31,6 +39,8 @@ export interface TableToolbarProps {
   onResetColumnVisibility?: () => void;
   allowResetColumns?: boolean;
   isVisibilityModified?: boolean;
+  isLayoutModified?: boolean;
+  onResetLayout?: () => void;
   // Column Filters
   columnFiltersEnabled?: boolean;
   isFilterRowOpen?: boolean;
@@ -38,6 +48,8 @@ export interface TableToolbarProps {
   activeFilterCount?: number;
   onClearColumnFilters?: () => void;
   showClearFilters?: boolean;
+  totalRecords?: number;
+  refresh?: () => Promise<void>;
 }
 
 export function TableToolbar({
@@ -49,6 +61,7 @@ export function TableToolbar({
   clearSearch,
   isDebouncing = false,
   searchPlaceholder,
+  searchSlot: SearchSlot,
   headerActions,
   add,
   linkAdd,
@@ -57,6 +70,13 @@ export function TableToolbar({
   exportable = false,
   onExport,
   isExporting = false,
+  printable = false,
+  onPrint,
+  showUndoRedo = false,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
   hasSelectedRows = false,
   dir = "ltr",
   columnVisibilityEnabled = false,
@@ -66,6 +86,8 @@ export function TableToolbar({
   onResetColumnVisibility,
   allowResetColumns = true,
   isVisibilityModified = false,
+  isLayoutModified = false,
+  onResetLayout,
   columnFiltersEnabled = false,
   isFilterRowOpen = false,
   onToggleFilterRow,
@@ -82,9 +104,14 @@ export function TableToolbar({
   const hasExport = Boolean(exportable && onExport);
   const allowCsv = typeof exportable === "object" ? exportable.csv !== false : true;
   const allowJson = typeof exportable === "object" ? exportable.json === true : false;
+  const allowExcel = typeof exportable === "object" ? exportable.excel === true : false;
+  const allowPrint = Boolean(
+    onPrint && (printable || (typeof exportable === "object" && exportable.print === true))
+  );
   const showScopeOptions =
     typeof exportable === "object" ? Boolean(exportable.showScopeOptions) : false;
-  const hasMultipleExportOptions = (allowCsv && allowJson) || showScopeOptions;
+  const formatCount = (allowCsv ? 1 : 0) + (allowJson ? 1 : 0) + (allowExcel ? 1 : 0);
+  const hasMultipleExportOptions = formatCount > 1 || showScopeOptions;
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -116,6 +143,8 @@ export function TableToolbar({
       headerActions ||
       add ||
       hasExport ||
+      allowPrint ||
+      showUndoRedo ||
       columnVisibilityEnabled ||
       columnFiltersEnabled
   );
@@ -157,13 +186,51 @@ export function TableToolbar({
         }`}
       >
         {isSearchEnabled && setSearch && clearSearch && (
-          <TableSearch
-            value={searchQuery}
-            onChange={setSearch}
-            onClear={clearSearch}
-            isDebouncing={isDebouncing}
-            placeholder={searchPlaceholder || messages.searchPlaceholder}
-          />
+          SearchSlot ? (
+            <SearchSlot
+              value={searchQuery}
+              onChange={setSearch}
+              onClear={clearSearch}
+              isDebouncing={isDebouncing}
+              placeholder={searchPlaceholder || messages.searchPlaceholder}
+            />
+          ) : (
+            <TableSearch
+              value={searchQuery}
+              onChange={setSearch}
+              onClear={clearSearch}
+              isDebouncing={isDebouncing}
+              placeholder={searchPlaceholder || messages.searchPlaceholder}
+            />
+          )
+        )}
+
+        {/* Undo / Redo Inline Edit History Controls */}
+        {showUndoRedo && (canUndo || canRedo) && (
+          <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-800 border border-gray-200 dark:border-gray-700 rounded-xl p-0.5 shadow-sm">
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={onUndo}
+              title={`${messages.undo} (Ctrl+Z)`}
+              aria-label={messages.undo}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-primary/10 hover:text-primary transition disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <span>↩</span>
+              <span className="hidden sm:inline">{messages.undo}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={onRedo}
+              title={`${messages.redo} (Ctrl+Y)`}
+              aria-label={messages.redo}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-primary/10 hover:text-primary transition disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <span>↪</span>
+              <span className="hidden sm:inline">{messages.redo}</span>
+            </button>
+          </div>
         )}
 
         {/* Column Filters Toggle + Clear Badge */}
@@ -288,20 +355,26 @@ export function TableToolbar({
                   })}
                 </div>
 
-                {allowResetColumns && isVisibilityModified && onResetColumnVisibility && (
-                  <div className="border-t border-gray-100 dark:border-gray-800 mt-1 pt-1 px-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onResetColumnVisibility();
-                        setShowColumnsMenu(false);
-                      }}
-                      className="w-full text-center px-3 py-1.5 rounded-lg text-xs font-bold text-primary hover:bg-primary/10 transition cursor-pointer"
-                    >
-                      ↺ {messages.resetColumns}
-                    </button>
-                  </div>
-                )}
+                {allowResetColumns &&
+                  (isVisibilityModified || isLayoutModified) &&
+                  (onResetLayout || onResetColumnVisibility) && (
+                    <div className="border-t border-gray-100 dark:border-gray-800 mt-1 pt-1 px-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onResetLayout) {
+                            onResetLayout();
+                          } else {
+                            onResetColumnVisibility?.();
+                          }
+                          setShowColumnsMenu(false);
+                        }}
+                        className="w-full text-center px-3 py-1.5 rounded-lg text-xs font-bold text-primary hover:bg-primary/10 transition cursor-pointer"
+                      >
+                        ↺ {isLayoutModified ? messages.resetLayout : messages.resetColumns}
+                      </button>
+                    </div>
+                  )}
               </div>
             )}
           </div>
@@ -409,6 +482,25 @@ export function TableToolbar({
                       </>
                     )}
 
+                    {allowExcel && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isExporting}
+                          onClick={() => {
+                            onExport?.("excel", "all");
+                            setShowExportMenu(false);
+                          }}
+                          className={`w-full text-left rtl:text-right px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-primary/10 hover:text-primary transition flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                            allowCsv ? "border-t border-gray-100 dark:border-gray-800" : ""
+                          }`}
+                        >
+                          <span className="text-emerald-600 font-bold">📗</span>
+                          <span>{messages.exportExcel}</span>
+                        </button>
+                      </>
+                    )}
+
                     {allowJson && (
                       <>
                         <button
@@ -419,7 +511,7 @@ export function TableToolbar({
                             setShowExportMenu(false);
                           }}
                           className={`w-full text-left rtl:text-right px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-primary/10 hover:text-primary transition flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
-                            allowCsv ? "border-t border-gray-100 dark:border-gray-800" : ""
+                            allowCsv || allowExcel ? "border-t border-gray-100 dark:border-gray-800" : ""
                           }`}
                         >
                           <span className="text-amber-500 font-bold">{"{ }"}</span>
@@ -448,7 +540,9 @@ export function TableToolbar({
               <button
                 type="button"
                 disabled={isExporting}
-                onClick={() => onExport?.(allowCsv ? "csv" : "json", "all")}
+                onClick={() =>
+                  onExport?.(allowCsv ? "csv" : allowExcel ? "excel" : "json", "all")
+                }
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200 text-xs font-semibold hover:bg-gray-50 dark:hover:bg-slate-700 transition shadow-sm active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 title={isExporting ? messages.exporting : messages.export}
               >
@@ -492,11 +586,39 @@ export function TableToolbar({
                     ? messages.exporting
                     : allowCsv
                     ? messages.exportCsv
+                    : allowExcel
+                    ? messages.exportExcel
                     : messages.exportJson}
                 </span>
               </button>
             )}
           </div>
+        )}
+
+        {/* Print Button */}
+        {allowPrint && (
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={onPrint}
+            title={messages.print}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200 text-xs font-semibold hover:bg-gray-50 dark:hover:bg-slate-700 transition shadow-sm active:scale-95 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            <svg
+              className="w-4 h-4 text-gray-500 dark:text-gray-400"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"
+              />
+            </svg>
+            <span>{messages.print}</span>
+          </button>
         )}
 
         {headerActions}

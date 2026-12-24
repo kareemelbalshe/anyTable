@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useRef } from "react";
-import { ColumnDef, ColumnFilterOption, SortDirection } from "../types/column.types";
+import { ColumnDef, ColumnFilterOption, SortDirection, SortItem } from "../types/column.types";
 import { useAnyTableTheme } from "../theme/themeContext";
 import { TableMessages, enMessages } from "../i18n";
 
@@ -10,7 +10,9 @@ export interface TableHeaderProps<TData = any> {
   actionsWidth?: string | number;
   sortBy?: string | null;
   sortOrder?: SortDirection;
-  onSort?: (key: string) => void;
+  sorts?: SortItem[];
+  multiSortEnabled?: boolean;
+  onSort?: (key: string, isMulti?: boolean) => void;
   hasExpandable?: boolean;
   selectable?: boolean;
   allSelected?: boolean;
@@ -20,9 +22,15 @@ export interface TableHeaderProps<TData = any> {
   sticky?: boolean;
   messages?: TableMessages;
   dir?: "ltr" | "rtl" | "auto";
+  // Column Resizing & Auto-Fit
   resizableColumns?: boolean;
+  autoFitOnDoubleClick?: boolean;
   columnWidths?: Record<string, number>;
   onResizeColumn?: (key: string, width: number) => void;
+  onAutoFitColumn?: (key: string, tableEl?: HTMLTableElement | null) => void;
+  // Column Reordering
+  reorderableColumns?: boolean;
+  onMoveColumn?: (fromKey: string, toKey: string) => void;
   pinnedStyles?: Record<string, React.CSSProperties>;
   // Per-Column Filters
   showColumnFilters?: boolean;
@@ -38,6 +46,8 @@ export function TableHeader<TData = any>({
   actionsWidth,
   sortBy,
   sortOrder,
+  sorts,
+  multiSortEnabled = false,
   onSort,
   hasExpandable = false,
   selectable,
@@ -49,8 +59,12 @@ export function TableHeader<TData = any>({
   messages = enMessages,
   dir = "ltr",
   resizableColumns = false,
+  autoFitOnDoubleClick = true,
   columnWidths = {},
   onResizeColumn,
+  onAutoFitColumn,
+  reorderableColumns = false,
+  onMoveColumn,
   pinnedStyles = {},
   showColumnFilters = false,
   columnFilters = {},
@@ -64,8 +78,21 @@ export function TableHeader<TData = any>({
     startX: number;
     startWidth: number;
   } | null>(null);
+  const justResizedRef = useRef<boolean>(false);
 
   const [activeResizingKey, setActiveResizingKey] = useState<string | null>(null);
+
+  // Drag & Drop Column Reordering State
+  const draggedColKeyRef = useRef<string | null>(null);
+  const [draggedColKey, setDraggedColKey] = useState<string | null>(null);
+  const [dragOverColKey, setDragOverColKey] = useState<string | null>(null);
+
+  const effectiveSorts: SortItem[] =
+    sorts && sorts.length > 0
+      ? sorts
+      : sortBy && sortOrder
+      ? [{ key: sortBy, order: sortOrder }]
+      : [];
 
   const startResize = useCallback(
     (e: React.MouseEvent, key: string, currentWidth: number) => {
@@ -90,6 +117,10 @@ export function TableHeader<TData = any>({
       const onMouseUp = () => {
         resizingRef.current = null;
         setActiveResizingKey(null);
+        justResizedRef.current = true;
+        setTimeout(() => {
+          justResizedRef.current = false;
+        }, 0);
         document.removeEventListener("mousemove", onMouseMove);
         document.removeEventListener("mouseup", onMouseUp);
       };
@@ -99,6 +130,74 @@ export function TableHeader<TData = any>({
     },
     [isRtl, onResizeColumn]
   );
+
+  const handleDragStart = useCallback(
+    (e: React.DragEvent<HTMLTableCellElement>, colKey: string) => {
+      if (activeResizingKey) {
+        e.preventDefault();
+        return;
+      }
+      draggedColKeyRef.current = colKey;
+      setDraggedColKey(colKey);
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        try {
+          e.dataTransfer.setData("text/plain", colKey);
+        } catch {
+          // Ignore environments where setData is restricted
+        }
+      }
+    },
+    [activeResizingKey]
+  );
+
+  const handleDragOver = useCallback(
+    (
+      e: React.DragEvent<HTMLTableCellElement>,
+      colKey: string,
+      canDrop: boolean
+    ) => {
+      if (!canDrop) return;
+      const source = draggedColKeyRef.current;
+      if (source && source === colKey) return;
+      e.preventDefault();
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = "move";
+      }
+      if (dragOverColKey !== colKey) {
+        setDragOverColKey(colKey);
+      }
+    },
+    [dragOverColKey]
+  );
+
+  const handleDrop = useCallback(
+    (
+      e: React.DragEvent<HTMLTableCellElement>,
+      targetColKey: string,
+      canDrop: boolean
+    ) => {
+      if (!canDrop) return;
+      e.preventDefault();
+      const sourceColKey =
+        draggedColKeyRef.current || e.dataTransfer?.getData("text/plain") || null;
+
+      draggedColKeyRef.current = null;
+      setDraggedColKey(null);
+      setDragOverColKey(null);
+
+      if (sourceColKey && sourceColKey !== targetColKey) {
+        onMoveColumn?.(sourceColKey, targetColKey);
+      }
+    },
+    [onMoveColumn]
+  );
+
+  const handleDragEnd = useCallback(() => {
+    draggedColKeyRef.current = null;
+    setDraggedColKey(null);
+    setDragOverColKey(null);
+  }, []);
 
   const theadStyle: React.CSSProperties = {};
   if (sticky) {
@@ -159,7 +258,9 @@ export function TableHeader<TData = any>({
         {/* Data Columns */}
         {columns.map((col) => {
           const colKey = String(col.key);
-          const isSorted = sortBy === colKey;
+          const sortIndex = effectiveSorts.findIndex((item) => item.key === colKey);
+          const activeSort = sortIndex !== -1 ? effectiveSorts[sortIndex] : null;
+          const isSorted = Boolean(activeSort);
           const isSortable = col.sortable !== false && Boolean(onSort);
           const pinnedStyle = pinnedStyles[colKey];
           const isPinned = Boolean(pinnedStyle);
@@ -194,20 +295,75 @@ export function TableHeader<TData = any>({
               ? "text-right"
               : "text-left";
 
-          const isColResizable =
-            resizableColumns && col.resizable !== false;
+          const isColResizable = resizableColumns && col.resizable !== false;
+          const isColReorderable =
+            reorderableColumns && col.reorderable !== false && Boolean(onMoveColumn);
+          const isDragging = draggedColKey === colKey;
+          const isDragOver = dragOverColKey === colKey && draggedColKey !== colKey;
+
+          const ariaSort: React.AriaAttributes["aria-sort"] = !isSortable
+            ? undefined
+            : activeSort
+            ? activeSort.order === "asc"
+              ? "ascending"
+              : "descending"
+            : "none";
+
+          const headerHint = isSortable && multiSortEnabled
+            ? messages.multiSortHint
+            : isColReorderable
+            ? messages.dragToReorder
+            : undefined;
 
           return (
             <th
               key={colKey}
+              data-col-key={colKey}
+              aria-sort={ariaSort}
+              title={headerHint}
               style={cellStyle}
-              onClick={() => isSortable && onSort?.(colKey)}
+              draggable={isColReorderable && !activeResizingKey}
+              onDragStart={
+                isColReorderable ? (e) => handleDragStart(e, colKey) : undefined
+              }
+              onDragOver={
+                isColReorderable
+                  ? (e) => handleDragOver(e, colKey, true)
+                  : undefined
+              }
+              onDragLeave={
+                isColReorderable
+                  ? () => {
+                      if (dragOverColKey === colKey) setDragOverColKey(null);
+                    }
+                  : undefined
+              }
+              onDrop={
+                isColReorderable
+                  ? (e) => handleDrop(e, colKey, true)
+                  : undefined
+              }
+              onDragEnd={isColReorderable ? handleDragEnd : undefined}
+              onClick={(e) => {
+                if (justResizedRef.current) return;
+                if (isSortable) {
+                  onSort?.(colKey, Boolean(e.shiftKey));
+                }
+              }}
               className={`relative ${
                 theme.classes?.th ||
                 "py-3.5 px-4 font-bold select-none whitespace-nowrap text-xs uppercase tracking-wider"
               } ${alignClass} ${col.headerClassName || ""} ${
                 isSortable
                   ? "cursor-pointer hover:text-primary transition-colors group"
+                  : isColReorderable
+                  ? "cursor-grab active:cursor-grabbing group"
+                  : ""
+              } ${isDragging ? "opacity-40" : ""} ${
+                isDragOver
+                  ? isRtl
+                    ? "border-r-2 border-r-primary bg-primary/10"
+                    : "border-l-2 border-l-primary bg-primary/10"
                   : ""
               } ${
                 isPinned
@@ -223,28 +379,43 @@ export function TableHeader<TData = any>({
                     ? "justify-center"
                     : col.align === "right"
                     ? "justify-end"
-                    : isRtl
-                    ? "justify-start"
                     : "justify-start"
                 }`}
               >
+                {/* Drag Handle Grip Indicator */}
+                {isColReorderable && (
+                  <span
+                    aria-hidden="true"
+                    title={messages.dragToReorder}
+                    className="text-[11px] leading-none text-gray-400 opacity-35 group-hover:opacity-90 cursor-grab active:cursor-grabbing select-none shrink-0"
+                  >
+                    ⋮⋮
+                  </span>
+                )}
+
                 <span>{col.title}</span>
 
-                {/* Sort Arrow Indicators */}
+                {/* Sort Arrow Indicators + Multi-Sort Priority Badge */}
                 {isSortable && (
                   <span
-                    className={`inline-flex flex-col text-[10px] transition-transform ${
+                    className={`inline-flex items-center gap-0.5 text-[10px] transition-transform ${
                       isSorted
-                        ? "text-primary scale-110"
+                        ? "text-primary scale-105"
                         : "text-gray-400 opacity-40 group-hover:opacity-100"
                     }`}
                   >
-                    {isSorted ? (
-                      sortOrder === "asc" ? (
-                        "▲"
-                      ) : (
-                        "▼"
-                      )
+                    {activeSort ? (
+                      <>
+                        <span>{activeSort.order === "asc" ? "▲" : "▼"}</span>
+                        {effectiveSorts.length > 1 && (
+                          <span
+                            data-testid={`sort-priority-${colKey}`}
+                            className="inline-flex items-center justify-center min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-white text-[9px] font-black leading-none"
+                          >
+                            {sortIndex + 1}
+                          </span>
+                        )}
+                      </>
                     ) : (
                       <span className="text-[9px] leading-none opacity-50">▲▼</span>
                     )}
@@ -252,15 +423,30 @@ export function TableHeader<TData = any>({
                 )}
               </div>
 
-              {/* Column Resize Handle */}
+              {/* Column Resize & Double-Click Auto-Fit Handle */}
               {isColResizable && (
                 <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={messages.doubleClickToAutoFit}
+                  draggable={false}
+                  onDragStart={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
                   onMouseDown={(e) => startResize(e, colKey, currentWidth)}
+                  onDoubleClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (autoFitOnDoubleClick) {
+                      onAutoFitColumn?.(colKey, e.currentTarget.closest("table"));
+                    }
+                  }}
                   onClick={(e) => e.stopPropagation()}
                   className={`absolute top-0 bottom-0 w-2 cursor-col-resize select-none z-20 group/handle ${
                     isRtl ? "left-0" : "right-0"
                   }`}
-                  title="Resize column"
+                  title={messages.doubleClickToAutoFit}
                 >
                   <div
                     className={`w-0.5 h-full mx-auto transition-colors ${

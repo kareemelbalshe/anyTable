@@ -75,6 +75,13 @@ export function useAnyTableColumnFilters({
     });
   }, []);
 
+  const setAllColumnFilters = useCallback((nextFilters: Record<string, any>) => {
+    const cleaned = cleanActiveFilters(nextFilters);
+    setFilters(cleaned);
+    setDebouncedFilters(cleaned);
+    onFilterChangeRef.current?.(cleaned);
+  }, []);
+
   const clearColumnFilters = useCallback(() => {
     setFilters({});
     setDebouncedFilters({});
@@ -103,6 +110,7 @@ export function useAnyTableColumnFilters({
     setIsFilterRowOpen,
     toggleFilterRow,
     setColumnFilter,
+    setAllColumnFilters,
     clearColumnFilters,
   };
 }

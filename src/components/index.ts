@@ -10,3 +10,5 @@ export * from "./TableErrorState";
 export * from "./TableConfirmDialog";
 export * from "./TableBulkBar";
 export * from "./TableFooter";
+export * from "./TableCardList";
+export * from "./TableSavedViewsBar";

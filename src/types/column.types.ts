@@ -24,6 +24,11 @@ export type SortDirection = "asc" | "desc" | null;
 export type ColumnFilterType = "text" | "select" | "number" | "boolean" | "date";
 export type ColumnSummaryType = "sum" | "avg" | "min" | "max" | "count";
 
+export interface SortItem {
+  key: string;
+  order: "asc" | "desc";
+}
+
 export interface ColumnFilterOption {
   label: string;
   value: string | number | boolean;
@@ -221,4 +226,19 @@ export interface ColumnDef<TData = any, TValue = any> {
    * Optional label prefix shown before the computed summary value in the table footer.
    */
   summaryLabel?: string;
+
+  /**
+   * Whether this column can be reordered via drag & drop when reorderableColumns is enabled. Defaults to true.
+   */
+  reorderable?: boolean;
+
+  /**
+   * Whether to hide this column in mobile card view (`responsiveMode="cards"`). Defaults to false.
+   */
+  hideInCard?: boolean;
+
+  /**
+   * Marks this column as the primary title header in mobile card view (`responsiveMode="cards"`).
+   */
+  cardTitle?: boolean;
 }

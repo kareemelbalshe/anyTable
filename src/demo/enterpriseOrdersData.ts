@@ -257,24 +257,38 @@ export async function fetchEnterpriseOrdersApi(
     }
   }
 
-  // 3. Sorting
-  if (params.sortBy && params.sortOrder) {
-    const sortField = params.sortBy;
-    const isDesc = params.sortOrder === "desc";
+  // 3. Sorting (supports multi-column `sorts[]` and single `sortBy`/`sortOrder`)
+  const sortList =
+    Array.isArray(params.sorts) && params.sorts.length > 0
+      ? params.sorts
+      : params.sortBy && params.sortOrder
+      ? [{ key: params.sortBy, order: params.sortOrder }]
+      : [];
+
+  if (sortList.length > 0) {
     results.sort((a: any, b: any) => {
-      let valA = a[sortField];
-      let valB = b[sortField];
+      for (const { key: sortField, order } of sortList) {
+        const isDesc = order === "desc";
+        let valA = a[sortField];
+        let valB = b[sortField];
 
-      if (sortField.includes(".")) {
-        const parts = sortField.split(".");
-        valA = parts.reduce((o, k) => o?.[k], a);
-        valB = parts.reduce((o, k) => o?.[k], b);
-      }
+        if (sortField.includes(".")) {
+          const parts = sortField.split(".");
+          valA = parts.reduce((o: any, k: string) => o?.[k], a);
+          valB = parts.reduce((o: any, k: string) => o?.[k], b);
+        }
 
-      if (typeof valA === "number" && typeof valB === "number") {
-        return isDesc ? valB - valA : valA - valB;
+        let cmp = 0;
+        if (typeof valA === "number" && typeof valB === "number") {
+          cmp = valA - valB;
+        } else {
+          cmp = String(valA ?? "").localeCompare(String(valB ?? ""));
+        }
+        if (cmp !== 0) {
+          return isDesc ? -cmp : cmp;
+        }
       }
-      return isDesc ? String(valB).localeCompare(String(valA)) : String(valA).localeCompare(String(valB));
+      return 0;
     });
   }
 

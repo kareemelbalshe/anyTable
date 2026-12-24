@@ -1,12 +1,20 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { ColumnDef, ColumnFilterOption } from "../types/column.types";
 import { TableAction, ActionContext } from "../types/action.types";
-import { ExpandableConfig, CellEditParams } from "../types/table.types";
+import {
+  ExpandableConfig,
+  CellEditParams,
+  GroupByConfig,
+  KeyboardNavigationConfig,
+} from "../types/table.types";
 import { CellRenderer } from "../renderers/CellRenderer";
 import { ActionRenderer } from "../renderers/ActionRenderer";
 import { useAnyTableTheme } from "../theme/themeContext";
 import { TableMessages, enMessages } from "../i18n";
 import { getNestedValue } from "../adapters/objectUtils";
+import { TableRenderItem } from "../adapters/groupingAdapter";
+import { computeColumnSummaryValue } from "../adapters/summaryUtils";
+import { formatExportCellValue } from "../export/exportEngine";
 
 export interface TableBodyProps<TData = any> {
   rows: TData[];
@@ -35,8 +43,18 @@ export interface TableBodyProps<TData = any> {
   expandedKeys?: Set<string | number>;
   isRowExpandable?: (row: TData, index: number) => boolean;
   onToggleExpandRow?: (key: string | number) => void;
-  // Inline Cell Editing
+  // Inline Cell Editing & Undo/Redo
   onCellEdit?: (params: CellEditParams<TData>) => Promise<void | boolean> | void | boolean;
+  externalOptimisticEdits?: Record<string, Record<string, any>>;
+  highlightedCells?: Record<string, boolean>;
+  // Keyboard Navigation & Copy
+  keyboardNavigation?: boolean | KeyboardNavigationConfig;
+  // Grouping & Tree Data
+  renderItems?: TableRenderItem<TData>[];
+  groupConfig?: GroupByConfig<TData> | null;
+  onToggleGroup?: (groupKey: string) => void;
+  treeIndentSize?: number;
+  onToggleTreeNode?: (key: string | number, row?: TData) => void;
 }
 
 function applyOptimisticOverrides<TData>(
@@ -89,6 +107,14 @@ export function TableBody<TData = any>({
   isRowExpandable,
   onToggleExpandRow,
   onCellEdit,
+  externalOptimisticEdits,
+  highlightedCells = {},
+  keyboardNavigation = false,
+  renderItems,
+  groupConfig,
+  onToggleGroup,
+  treeIndentSize = 24,
+  onToggleTreeNode,
 }: TableBodyProps<TData>) {
   const theme = useAnyTableTheme();
   const isRtl = dir === "rtl";
@@ -108,14 +134,52 @@ export function TableBody<TData = any>({
   const [editValue, setEditValue] = useState<any>("");
   const [editError, setEditError] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
-  const [optimisticEdits, setOptimisticEdits] = useState<
+  const [optimisticEditsState, setOptimisticEditsState] = useState<
     Record<string, Record<string, any>>
   >({});
+  const optimisticEdits = externalOptimisticEdits ?? optimisticEditsState;
 
-  // Clear optimistic edits when external rows array reference updates
+  // Clear local optimistic edits when external rows array reference updates
   useEffect(() => {
-    setOptimisticEdits({});
-  }, [rows]);
+    if (!externalOptimisticEdits) {
+      setOptimisticEditsState({});
+    }
+  }, [rows, externalOptimisticEdits]);
+
+  // Keyboard Navigation & Copy Cell State
+  const navConfig: KeyboardNavigationConfig =
+    typeof keyboardNavigation === "object" && keyboardNavigation !== null
+      ? keyboardNavigation
+      : {};
+  const keyboardNavEnabled =
+    typeof keyboardNavigation === "object" && keyboardNavigation !== null
+      ? keyboardNavigation.enabled !== false
+      : Boolean(keyboardNavigation);
+  const enableCopy = navConfig.enableCopy !== false;
+  const enableSpaceSelect = navConfig.enableSpaceSelect !== false;
+  const enableEnterEdit = navConfig.enableEnterEdit !== false;
+
+  const tbodyRef = useRef<HTMLTableSectionElement | null>(null);
+  const [focusedCell, setFocusedCell] = useState<{
+    rowIdx: number;
+    colIdx: number;
+  } | null>(null);
+  const [copiedCellId, setCopiedCellId] = useState<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const focusNavCell = useCallback((rowIdx: number, colIdx: number) => {
+    setFocusedCell({ rowIdx, colIdx });
+    const target = tbodyRef.current?.querySelector(
+      `td[data-nav-cell="${rowIdx}-${colIdx}"]`
+    ) as HTMLElement | null;
+    if (target) target.focus();
+  }, []);
 
   const cancelEdit = useCallback(() => {
     setEditingCell(null);
@@ -171,7 +235,7 @@ export function TableBody<TData = any>({
       if (typeof col.validateEdit === "function") {
         const validationResult = col.validateEdit(nextValue, row);
         if (validationResult === false) {
-          setEditError("Invalid value");
+          setEditError(messages.invalidValue);
           return;
         }
         if (typeof validationResult === "string" && validationResult.trim() !== "") {
@@ -192,30 +256,33 @@ export function TableBody<TData = any>({
           rowIndex,
         });
         if (result === false) {
-          setEditError("Update rejected");
+          setEditError(messages.updateRejected);
           setIsSavingEdit(false);
           return;
         }
-        setOptimisticEdits((prev) => ({
-          ...prev,
-          [String(rowKey)]: {
-            ...(prev[String(rowKey)] || {}),
-            [colKey]: nextValue,
-          },
-        }));
+        if (!externalOptimisticEdits) {
+          setOptimisticEditsState((prev) => ({
+            ...prev,
+            [String(rowKey)]: {
+              ...(prev[String(rowKey)] || {}),
+              [colKey]: nextValue,
+            },
+          }));
+        }
         setEditingCell(null);
         setEditError(null);
       } catch (err: any) {
-        setEditError(err?.message || "Failed to save");
+        setEditError(err?.message || messages.saveFailed);
       } finally {
         setIsSavingEdit(false);
       }
     },
-    [onCellEdit, isSavingEdit, editValue, cancelEdit]
+    [onCellEdit, isSavingEdit, editValue, cancelEdit, externalOptimisticEdits, messages]
   );
 
   return (
     <tbody
+      ref={tbodyRef}
       className={
         theme.classes?.tbody ||
         "divide-y divide-gray-100 dark:divide-gray-800/60 bg-white dark:bg-slate-900"
@@ -235,53 +302,170 @@ export function TableBody<TData = any>({
         </tr>
       )}
 
-      {rows.map((rawRow, localIndex) => {
-        const globalIndex = startIndex + localIndex;
-        const rowKey = rowKeyResolver(rawRow, globalIndex);
-        const row = applyOptimisticOverrides(
-          rawRow,
-          optimisticEdits[String(rowKey)]
-        );
-        const isSelected = selectedKeys?.has(rowKey);
-        const canExpand = hasExpandable
-          ? isRowExpandable
-            ? isRowExpandable(row, globalIndex)
-            : true
-          : false;
-        const isExpanded = Boolean(canExpand && expandedKeys?.has(rowKey));
+      {(() => {
+        const itemsToRender: TableRenderItem<TData>[] =
+          renderItems ??
+          rows.map((row, localIndex) => ({
+            kind: "row" as const,
+            row,
+            dataIndex: startIndex + localIndex,
+          }));
 
-        const customRowClass =
-          typeof rowClassName === "function"
-            ? rowClassName(row, globalIndex)
-            : rowClassName || "";
+        const totalDataRows = itemsToRender.filter((it) => it.kind === "row").length;
+        let runningDataRowIdx = -1;
 
-        const handleRowClick = (e: React.MouseEvent<HTMLTableRowElement>) => {
-          if (expandable?.expandRowByClick && canExpand) {
-            onToggleExpandRow?.(rowKey);
+        return itemsToRender.map((item) => {
+          if (item.kind === "group") {
+            const { groupKey, groupValue, rows: groupRows, count, isCollapsed } = item;
+            const summaryCols =
+              groupConfig?.showSubtotals !== false
+                ? columns.filter((c) => Boolean(c.summary))
+                : [];
+
+            return (
+              <tr
+                key={`group-${groupKey}`}
+                data-testid={`group-header-${groupKey}`}
+                className="bg-gray-100/80 dark:bg-slate-800/80 border-y border-gray-200 dark:border-gray-700"
+              >
+                <td colSpan={totalCols} className="px-4 py-2.5">
+                  {groupConfig?.renderGroupHeader ? (
+                    groupConfig.renderGroupHeader({
+                      groupKey,
+                      groupValue,
+                      rows: groupRows,
+                      count,
+                      isCollapsed,
+                      toggleCollapse: () => onToggleGroup?.(groupKey),
+                    })
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        aria-expanded={!isCollapsed}
+                        aria-label={isCollapsed ? messages.expandGroup : messages.collapseGroup}
+                        onClick={() => onToggleGroup?.(groupKey)}
+                        className="inline-flex items-center gap-2 text-xs font-bold text-gray-900 dark:text-white hover:text-primary transition cursor-pointer"
+                      >
+                        <svg
+                          className={`w-4 h-4 transition-transform duration-150 ${
+                            !isCollapsed
+                              ? "rotate-90 text-primary"
+                              : isRtl
+                              ? "rotate-180"
+                              : ""
+                          }`}
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2.2}
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                        {groupConfig?.label && (
+                          <span className="text-gray-500 dark:text-gray-400 font-semibold">
+                            {groupConfig.label}:
+                          </span>
+                        )}
+                        <span>{String(groupValue)}</span>
+                        {groupConfig?.showCount !== false && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-bold">
+                            {count} {messages.groupCountItems}
+                          </span>
+                        )}
+                      </button>
+
+                      {summaryCols.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                          {summaryCols.map((sc) => {
+                            const computed = computeColumnSummaryValue(
+                              sc,
+                              groupRows,
+                              messages
+                            );
+                            if (!computed) return null;
+                            return (
+                              <span
+                                key={`sub-${groupKey}-${String(sc.key)}`}
+                                className="inline-flex items-center gap-1 bg-white dark:bg-slate-900 px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700"
+                              >
+                                {computed.kind === "custom" ? (
+                                  computed.node
+                                ) : (
+                                  <>
+                                    <span className="text-gray-500 dark:text-gray-400">
+                                      {typeof sc.title === "string" ? sc.title : String(sc.key)} ({computed.label}):
+                                    </span>
+                                    <span className="font-bold text-primary">
+                                      {computed.formatted}
+                                    </span>
+                                  </>
+                                )}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            );
           }
-          onRowClick?.(row, globalIndex, e);
-        };
 
-        return (
-          <React.Fragment key={String(rowKey)}>
-            <tr
-              onClick={handleRowClick}
-              className={`${theme.classes?.tr || "transition-colors duration-150"} ${
-                striped && globalIndex % 2 === 1
-                  ? "bg-gray-50/40 dark:bg-slate-800/20"
-                  : ""
-              } ${
-                hoverable
-                  ? "hover:bg-gray-50/70 dark:hover:bg-slate-800/50"
-                  : ""
-              } ${
-                isSelected ? "bg-primary/5 dark:bg-primary/10" : ""
-              } ${
-                onRowClick || (expandable?.expandRowByClick && canExpand)
-                  ? "cursor-pointer"
-                  : ""
-              } ${customRowClass}`}
-            >
+          const rawRow = item.row;
+          const globalIndex = item.dataIndex;
+          const navRowIdx = ++runningDataRowIdx;
+          const treeDepth = item.depth;
+          const treeHasChildren = Boolean(item.hasChildren);
+          const treeExpanded = Boolean(item.isTreeExpanded);
+          const treeLoading = Boolean(item.isTreeLoading);
+          const rowKey = rowKeyResolver(rawRow, globalIndex);
+          const row = applyOptimisticOverrides(
+            rawRow,
+            optimisticEdits[String(rowKey)]
+          );
+          const isSelected = selectedKeys?.has(rowKey);
+          const canExpand = hasExpandable
+            ? isRowExpandable
+              ? isRowExpandable(row, globalIndex)
+              : true
+            : false;
+          const isExpanded = Boolean(canExpand && expandedKeys?.has(rowKey));
+
+          const customRowClass =
+            typeof rowClassName === "function"
+              ? rowClassName(row, globalIndex)
+              : rowClassName || "";
+
+          const handleRowClick = (e: React.MouseEvent<HTMLTableRowElement>) => {
+            if (expandable?.expandRowByClick && canExpand) {
+              onToggleExpandRow?.(rowKey);
+            }
+            onRowClick?.(row, globalIndex, e);
+          };
+
+          return (
+            <React.Fragment key={String(rowKey)}>
+              <tr
+                data-tree-depth={treeDepth !== undefined ? treeDepth : undefined}
+                onClick={handleRowClick}
+                className={`${theme.classes?.tr || "transition-colors duration-150"} ${
+                  striped && globalIndex % 2 === 1
+                    ? "bg-gray-50/40 dark:bg-slate-800/20"
+                    : ""
+                } ${
+                  hoverable
+                    ? "hover:bg-gray-50/70 dark:hover:bg-slate-800/50"
+                    : ""
+                } ${
+                  isSelected ? "bg-primary/5 dark:bg-primary/10" : ""
+                } ${
+                  onRowClick || (expandable?.expandRowByClick && canExpand)
+                    ? "cursor-pointer"
+                    : ""
+                } ${customRowClass}`}
+              >
               {/* Expand Row Toggle Cell */}
               {hasExpandable && (
                 <td
@@ -353,10 +537,11 @@ export function TableBody<TData = any>({
               )}
 
               {/* Data Cells */}
-              {columns.map((col) => {
+              {columns.map((col, colIdx) => {
                 const colKey = String(col.key);
                 const pinnedStyle = pinnedStyles[colKey];
                 const isPinned = Boolean(pinnedStyle);
+                const showTreeControl = treeDepth !== undefined && colIdx === 0;
 
                 const alignClass =
                   col.align === "center"
@@ -413,24 +598,124 @@ export function TableBody<TData = any>({
                   col.type === "boolean" ||
                   Boolean(editSelectOptions && editSelectOptions.length > 0);
 
+                const cellId = `${String(rowKey)}::${colKey}`;
+                const isCellHighlighted = Boolean(highlightedCells[cellId]);
+                const isCellCopied = copiedCellId === cellId;
+                const isCellFocused =
+                  keyboardNavEnabled &&
+                  focusedCell?.rowIdx === navRowIdx &&
+                  focusedCell?.colIdx === colIdx;
+                const cellTabIndex = keyboardNavEnabled
+                  ? isCellFocused || (!focusedCell && navRowIdx === 0 && colIdx === 0)
+                    ? 0
+                    : -1
+                  : undefined;
+
+                const handleCellKeyDown = (e: React.KeyboardEvent<HTMLTableCellElement>) => {
+                  if (!keyboardNavEnabled || isEditing) return;
+                  const targetTag = (e.target as HTMLElement)?.tagName;
+                  if (
+                    targetTag === "INPUT" ||
+                    targetTag === "SELECT" ||
+                    targetTag === "TEXTAREA"
+                  ) {
+                    return;
+                  }
+
+                  const maxRow = totalDataRows - 1;
+                  const maxCol = columns.length - 1;
+
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    focusNavCell(Math.min(maxRow, navRowIdx + 1), colIdx);
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    focusNavCell(Math.max(0, navRowIdx - 1), colIdx);
+                  } else if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    const nextCol = isRtl
+                      ? Math.max(0, colIdx - 1)
+                      : Math.min(maxCol, colIdx + 1);
+                    focusNavCell(navRowIdx, nextCol);
+                  } else if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    const nextCol = isRtl
+                      ? Math.min(maxCol, colIdx + 1)
+                      : Math.max(0, colIdx - 1);
+                    focusNavCell(navRowIdx, nextCol);
+                  } else if (e.key === "Home") {
+                    e.preventDefault();
+                    focusNavCell(navRowIdx, 0);
+                  } else if (e.key === "End") {
+                    e.preventDefault();
+                    focusNavCell(navRowIdx, maxCol);
+                  } else if (e.key === " " && enableSpaceSelect && selectable && onToggleSelectRow) {
+                    e.preventDefault();
+                    onToggleSelectRow(rowKey, row);
+                  } else if (e.key === "Enter" && enableEnterEdit && isCellEditable) {
+                    e.preventDefault();
+                    startEditing(rowKey, col, currentVal);
+                  } else if (
+                    (e.ctrlKey || e.metaKey) &&
+                    e.key.toLowerCase() === "c" &&
+                    enableCopy
+                  ) {
+                    const text = String(formatExportCellValue(row, col, globalIndex));
+                    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                      navigator.clipboard.writeText(text).catch(() => {});
+                    }
+                    setCopiedCellId(cellId);
+                    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+                    copiedTimerRef.current = setTimeout(() => setCopiedCellId(null), 1200);
+                    navConfig.onCopyCell?.({
+                      value: currentVal,
+                      text,
+                      rowIndex: globalIndex,
+                      columnKey: colKey,
+                    });
+                  }
+                };
+
                 return (
                   <td
                     key={colKey}
+                    data-col-key={colKey}
+                    data-nav-cell={keyboardNavEnabled ? `${navRowIdx}-${colIdx}` : undefined}
+                    tabIndex={cellTabIndex}
                     style={cellStyle}
                     title={
                       isCellEditable && !isEditing ? messages.editCellHint : undefined
                     }
+                    onFocus={
+                      keyboardNavEnabled
+                        ? () => setFocusedCell({ rowIdx: navRowIdx, colIdx })
+                        : undefined
+                    }
+                    onClick={
+                      keyboardNavEnabled
+                        ? () => setFocusedCell({ rowIdx: navRowIdx, colIdx })
+                        : undefined
+                    }
+                    onKeyDown={keyboardNavEnabled ? handleCellKeyDown : undefined}
                     onDoubleClick={(e) => {
                       if (isCellEditable && !isEditing) {
                         e.stopPropagation();
                         startEditing(rowKey, col, currentVal);
                       }
                     }}
-                    className={`${
+                    className={`relative ${
                       theme.classes?.td || "py-3 px-4 text-sm align-middle"
                     } ${alignClass} ${customCellClass} ${
                       isCellEditable
                         ? "group/cell cursor-text hover:bg-primary/5 transition-colors"
+                        : ""
+                    } ${
+                      isCellHighlighted
+                        ? "bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/40 transition-colors duration-300"
+                        : ""
+                    } ${
+                      isCellFocused
+                        ? "outline-none ring-2 ring-inset ring-primary/60"
                         : ""
                     } ${
                       isPinned
@@ -527,7 +812,48 @@ export function TableBody<TData = any>({
                         )}
                       </div>
                     ) : isCellEditable ? (
-                      <div className="inline-flex items-center gap-1.5 max-w-full">
+                      <div
+                        style={
+                          showTreeControl && treeDepth
+                            ? { paddingInlineStart: `${treeDepth * treeIndentSize}px` }
+                            : undefined
+                        }
+                        className="inline-flex items-center gap-1.5 max-w-full"
+                      >
+                        {showTreeControl &&
+                          (treeHasChildren ? (
+                            <button
+                              type="button"
+                              aria-expanded={treeExpanded}
+                              aria-label={treeExpanded ? messages.collapseRow : messages.expandRow}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleTreeNode?.(rowKey, row);
+                              }}
+                              className="inline-flex items-center justify-center w-5 h-5 rounded-md text-gray-500 hover:text-primary hover:bg-primary/10 transition cursor-pointer shrink-0"
+                            >
+                              {treeLoading ? (
+                                <svg className="w-3.5 h-3.5 animate-spin text-primary" viewBox="0 0 24 24" fill="none">
+                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                                </svg>
+                              ) : (
+                                <svg
+                                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                                    treeExpanded ? "rotate-90 text-primary" : isRtl ? "rotate-180" : ""
+                                  }`}
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                  strokeWidth={2.2}
+                                >
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                                </svg>
+                              )}
+                            </button>
+                          ) : (
+                            <span className="inline-block w-5 shrink-0" aria-hidden="true" />
+                          ))}
                         <CellRenderer row={row} column={col} rowIndex={globalIndex} />
                         <span
                           aria-hidden="true"
@@ -536,8 +862,60 @@ export function TableBody<TData = any>({
                           ✎
                         </span>
                       </div>
+                    ) : showTreeControl ? (
+                      <div
+                        style={
+                          treeDepth
+                            ? { paddingInlineStart: `${treeDepth * treeIndentSize}px` }
+                            : undefined
+                        }
+                        className="inline-flex items-center gap-1.5 max-w-full"
+                      >
+                        {treeHasChildren ? (
+                          <button
+                            type="button"
+                            aria-expanded={treeExpanded}
+                            aria-label={treeExpanded ? messages.collapseRow : messages.expandRow}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleTreeNode?.(rowKey, row);
+                            }}
+                            className="inline-flex items-center justify-center w-5 h-5 rounded-md text-gray-500 hover:text-primary hover:bg-primary/10 transition cursor-pointer shrink-0"
+                          >
+                            {treeLoading ? (
+                              <svg className="w-3.5 h-3.5 animate-spin text-primary" viewBox="0 0 24 24" fill="none">
+                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                              </svg>
+                            ) : (
+                              <svg
+                                className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                                  treeExpanded ? "rotate-90 text-primary" : isRtl ? "rotate-180" : ""
+                                }`}
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                strokeWidth={2.2}
+                              >
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                              </svg>
+                            )}
+                          </button>
+                        ) : (
+                          <span className="inline-block w-5 shrink-0" aria-hidden="true" />
+                        )}
+                        <CellRenderer row={row} column={col} rowIndex={globalIndex} />
+                      </div>
                     ) : (
                       <CellRenderer row={row} column={col} rowIndex={globalIndex} />
+                    )}
+                    {isCellCopied && (
+                      <span
+                        data-testid="copied-badge"
+                        className="absolute top-1 end-1 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold leading-none shadow-sm any-table-fade-in"
+                      >
+                        ✓ {messages.copied}
+                      </span>
                     )}
                   </td>
                 );
@@ -580,7 +958,8 @@ export function TableBody<TData = any>({
             )}
           </React.Fragment>
         );
-      })}
+      });
+      })()}
 
       {/* Bottom spacer row for DOM Virtualization */}
       {isVirtualized && paddingBottom > 0 && (

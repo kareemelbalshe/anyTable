@@ -1,18 +1,20 @@
 import React from "react";
-import { ColumnDef, SortDirection } from "./column.types";
+import { ColumnDef, SortDirection, SortItem } from "./column.types";
 import { TableAction, SwitchAction } from "./action.types";
 import { ApiConfig, ApiFetcherParams, PaginationMeta } from "./api.types";
 import { AnyTableTheme, TablePreset } from "./theme.types";
 import { TableMessages } from "../i18n";
 
 export type ExportScope = "all" | "current-page" | "selected" | "auto";
+export type ExportFormat = "csv" | "json" | "excel";
 
 export interface ExportContext<TData = any> {
-  format: "csv" | "json";
+  format: ExportFormat;
   scope: ExportScope;
   search: string;
   sortBy: string | null;
   sortOrder: SortDirection;
+  sorts?: SortItem[];
   filters?: Record<string, any>;
   params?: Record<string, any>;
   currentPageRows: TData[];
@@ -27,6 +29,8 @@ export interface ExportConfig<TData = any> {
   enabled?: boolean;
   csv?: boolean;
   json?: boolean;
+  excel?: boolean;
+  print?: boolean;
   filename?: string;
 
   /**
@@ -51,7 +55,7 @@ export interface ExportConfig<TData = any> {
    * Custom export handler for full control over export logic (e.g. triggering server-side CSV streaming, backend download URLs, or reporting).
    */
   onExport?: (
-    format: "csv" | "json",
+    format: ExportFormat,
     context: ExportContext<TData>
   ) => Promise<void> | void;
 
@@ -82,14 +86,18 @@ export interface SortingConfig<TData = any> {
   mode?: "server" | "client" | "auto";
   defaultSortBy?: keyof TData | string;
   defaultSortOrder?: "asc" | "desc";
+  defaultSorts?: SortItem[];
+  multi?: boolean;
+  maxMultiSortCount?: number;
   sortByParam?: string;
   sortOrderParam?: string;
+  sortsParam?: string;
   allowUnsort?: boolean;
 }
 
 export interface PaginationConfig {
   enabled?: boolean;
-  mode?: "server" | "client" | "auto";
+  mode?: "server" | "client" | "auto" | "infinite";
   pageParam?: string;
   pageSizeParam?: string;
   defaultPage?: number;
@@ -127,6 +135,156 @@ export interface ColumnVisibilityConfig {
   defaultHiddenColumns?: string[];
   onVisibilityChange?: (hiddenColumns: string[], visibleColumns: string[]) => void;
   allowReset?: boolean;
+}
+
+export interface ColumnReorderingConfig {
+  enabled?: boolean;
+  storageKey?: string;
+  defaultOrder?: string[];
+  onOrderChange?: (columnOrder: string[]) => void;
+}
+
+export interface ColumnResizingConfig {
+  enabled?: boolean;
+  storageKey?: string;
+  minWidth?: number;
+  maxWidth?: number;
+  autoFitOnDoubleClick?: boolean;
+  defaultWidths?: Record<string, number>;
+  onResizeChange?: (widths: Record<string, number>) => void;
+}
+
+export type ResponsiveMode = "scroll" | "cards";
+
+export interface ResponsiveCardRenderContext<TData = any> {
+  columns: ColumnDef<TData>[];
+  isSelected: boolean;
+  isExpanded: boolean;
+  onToggleSelect?: () => void;
+  onToggleExpand?: () => void;
+}
+
+export interface ResponsiveConfig<TData = any> {
+  mode?: ResponsiveMode;
+  breakpoint?: number;
+  alwaysCards?: boolean;
+  renderCard?: (
+    row: TData,
+    index: number,
+    context: ResponsiveCardRenderContext<TData>
+  ) => React.ReactNode;
+}
+
+export interface GroupByConfig<TData = any> {
+  key: (keyof TData & string) | string;
+  label?: string;
+  defaultCollapsed?: boolean;
+  defaultCollapsedGroups?: string[];
+  showCount?: boolean;
+  showSubtotals?: boolean;
+  renderGroupHeader?: (group: {
+    groupKey: string;
+    groupValue: any;
+    rows: TData[];
+    count: number;
+    isCollapsed: boolean;
+    toggleCollapse: () => void;
+  }) => React.ReactNode;
+  onGroupCollapseChange?: (collapsedKeys: string[]) => void;
+}
+
+export interface SavedViewState {
+  search?: string;
+  filters?: Record<string, any>;
+  sorts?: SortItem[];
+  hiddenColumns?: string[];
+  columnOrder?: string[];
+  columnWidths?: Record<string, number>;
+  groupBy?: string | null;
+}
+
+export interface TableSavedView {
+  id: string;
+  name: string;
+  icon?: React.ReactNode;
+  isPreset?: boolean;
+  state: SavedViewState;
+}
+
+export interface SavedViewsConfig {
+  enabled?: boolean;
+  storageKey?: string;
+  presets?: TableSavedView[];
+  defaultViewId?: string;
+  allowCreate?: boolean;
+  onViewChange?: (view: TableSavedView | null) => void;
+  onViewsChange?: (views: TableSavedView[]) => void;
+}
+
+export interface InfiniteScrollConfig {
+  enabled?: boolean;
+  threshold?: number;
+  maxHeight?: number | string;
+  pageSize?: number;
+  onLoadMore?: (meta: {
+    loadedCount: number;
+    page: number;
+    nextCursor?: string | number | null;
+  }) => void;
+}
+
+export interface TreeDataConfig<TData = any> {
+  enabled?: boolean;
+  childrenKey?: (keyof TData & string) | string;
+  indentSize?: number;
+  defaultExpandedDepth?: number;
+  defaultExpandedKeys?: (string | number)[];
+  onLoadChildren?: (row: TData) => Promise<TData[]>;
+  hasChildren?: (row: TData) => boolean;
+  onTreeExpandChange?: (expandedKeys: (string | number)[]) => void;
+}
+
+export interface KeyboardNavigationConfig {
+  enabled?: boolean;
+  enableCopy?: boolean;
+  enableSpaceSelect?: boolean;
+  enableEnterEdit?: boolean;
+  onCopyCell?: (payload: {
+    value: any;
+    text: string;
+    rowIndex: number;
+    columnKey: string;
+  }) => void;
+}
+
+export interface CellEditHistoryEntry<TData = any> {
+  row: TData;
+  rowKey: string | number;
+  columnKey: string;
+  oldValue: any;
+  newValue: any;
+  rowIndex: number;
+  timestamp: number;
+}
+
+export interface UndoRedoConfig {
+  enabled?: boolean;
+  maxHistory?: number;
+  highlightDuration?: number;
+  showToolbarButtons?: boolean;
+}
+
+export interface TableSlots<TData = any> {
+  toolbar?: React.ComponentType<any>;
+  search?: React.ComponentType<any>;
+  savedViews?: React.ComponentType<any>;
+  bulkBar?: React.ComponentType<any>;
+  header?: React.ComponentType<any>;
+  footer?: React.ComponentType<any>;
+  pagination?: React.ComponentType<any>;
+  emptyState?: React.ComponentType<any>;
+  errorState?: React.ComponentType<any>;
+  loadingState?: React.ComponentType<any>;
 }
 
 export interface ColumnFiltersConfig {
@@ -182,9 +340,24 @@ export interface TableState<TData = any> {
   search: string;
   sortBy: string | null;
   sortOrder: SortDirection;
+  sorts?: SortItem[];
   filters?: Record<string, any>;
   hiddenColumns?: string[];
+  columnOrder?: string[];
+  columnWidths?: Record<string, number>;
   expandedRowKeys?: (string | number)[];
+  isCardView?: boolean;
+  groupBy?: string | null;
+  collapsedGroups?: string[];
+  activeViewId?: string | null;
+  savedViews?: TableSavedView[];
+  hasMore?: boolean;
+  isLoadingMore?: boolean;
+  nextCursor?: string | number | null;
+  treeExpandedKeys?: (string | number)[];
+  canUndo?: boolean;
+  canRedo?: boolean;
+  editHistoryLength?: number;
   selectedRowKeys: (string | number)[];
   selectedRows: TData[];
   isServerMode: boolean;
@@ -258,13 +431,33 @@ export interface TableInstance<TData = any> {
   scrollToIndex?: (index: number, align?: "start" | "center" | "end" | "auto") => void;
 
   /**
-   * Triggers file download of the current table data (CSV or JSON).
+   * Triggers file download of the current table data (CSV, JSON, or Excel .xls).
    */
   exportData?: (
-    format?: "csv" | "json",
+    format?: ExportFormat,
     filename?: string,
     scope?: ExportScope
   ) => Promise<void>;
+
+  /**
+   * Opens a clean formatted print preview for filtered rows and visible columns.
+   */
+  printData?: (scope?: ExportScope) => Promise<void>;
+
+  /**
+   * Undoes the most recent inline cell edit and calls onCellEdit with reversed values.
+   */
+  undoEdit?: () => Promise<boolean>;
+
+  /**
+   * Redoes the most recently undone inline cell edit.
+   */
+  redoEdit?: () => Promise<boolean>;
+
+  /**
+   * Clears the inline edit undo/redo history stack.
+   */
+  clearEditHistory?: () => void;
 
   /**
    * Whether an export operation is currently fetching data or generating a file.
@@ -310,6 +503,96 @@ export interface TableInstance<TData = any> {
    * Collapses all expanded rows.
    */
   collapseAllRows?: () => void;
+
+  /**
+   * Programmatically sets multi-column sort order array.
+   */
+  setMultiSorting?: (sorts: SortItem[]) => void;
+
+  /**
+   * Programmatically sets column display order by column keys.
+   */
+  setColumnOrder?: (order: string[]) => void;
+
+  /**
+   * Moves a column to the position of another column key.
+   */
+  moveColumn?: (fromKey: string, toKey: string) => void;
+
+  /**
+   * Resets column order to default and clears persisted order storage.
+   */
+  resetColumnOrder?: () => void;
+
+  /**
+   * Programmatically sets a column's pixel width (clamped to min/max).
+   */
+  setColumnWidth?: (key: string, width: number) => void;
+
+  /**
+   * Auto-fits a column's width to its longest rendered/header content.
+   */
+  autoFitColumn?: (key: string) => void;
+
+  /**
+   * Resets resized column widths and clears persisted width storage.
+   */
+  resetColumnWidths?: () => void;
+
+  /**
+   * Dynamically sets or clears the active groupBy column key.
+   */
+  setGroupBy?: (key: string | null) => void;
+
+  /**
+   * Toggles collapsed state of a specific group header.
+   */
+  toggleGroup?: (groupKey: string) => void;
+
+  /**
+   * Expands all groups.
+   */
+  expandAllGroups?: () => void;
+
+  /**
+   * Collapses all groups.
+   */
+  collapseAllGroups?: () => void;
+
+  /**
+   * Applies a saved view or preset by ID (pass null to reset to All Records).
+   */
+  applyView?: (viewId: string | null) => void;
+
+  /**
+   * Saves the current table state as a named custom view.
+   */
+  saveCurrentView?: (name: string) => TableSavedView | null;
+
+  /**
+   * Deletes a user-saved custom view by ID.
+   */
+  deleteView?: (viewId: string) => void;
+
+  /**
+   * Triggers loading the next batch when infiniteScroll is enabled.
+   */
+  loadMore?: () => Promise<void>;
+
+  /**
+   * Toggles expansion state of a tree node by key.
+   */
+  toggleTreeNode?: (key: string | number) => void;
+
+  /**
+   * Expands all tree nodes that have children.
+   */
+  expandAllTreeRows?: () => void;
+
+  /**
+   * Collapses all tree nodes.
+   */
+  collapseAllTreeRows?: () => void;
 }
 
 export interface AnyTableProps<TData = any> {
@@ -521,9 +804,19 @@ export interface AnyTableProps<TData = any> {
   exportable?: boolean | ExportConfig<TData>;
 
   /**
-   * Enables interactive column width resizing handles on the table header. Defaults to false.
+   * Enables interactive column width resizing handles on the table header with optional persistence & double-click auto-fit.
    */
-  resizableColumns?: boolean;
+  resizableColumns?: boolean | ColumnResizingConfig;
+
+  /**
+   * Enables drag & drop column reordering on header cells with optional localStorage persistence.
+   */
+  reorderableColumns?: boolean | ColumnReorderingConfig;
+
+  /**
+   * Controls responsive mobile layout: 'scroll' (default horizontal table scroll) or 'cards' (stacked cards on narrow viewports).
+   */
+  responsiveMode?: ResponsiveMode | ResponsiveConfig<TData>;
 
   /**
    * Enables column visibility toggle menu in the toolbar with optional localStorage persistence.
@@ -555,6 +848,46 @@ export interface AnyTableProps<TData = any> {
    * Controls whether the summary/aggregation footer row renders when columns define `summary`. Defaults to true.
    */
   showSummary?: boolean;
+
+  /**
+   * Groups rows by a field key (or GroupByConfig) with collapsible group headers and per-group subtotals.
+   */
+  groupBy?: ((keyof TData & string) | string) | GroupByConfig<TData> | null;
+
+  /**
+   * Enables a Saved Views / Presets bar to snapshot and switch between column, filter, sort, and grouping states.
+   */
+  savedViews?: boolean | SavedViewsConfig;
+
+  /**
+   * Enables infinite scrolling with cursor & page/limit pagination support (seamless with DOM virtualization).
+   */
+  infiniteScroll?: boolean | InfiniteScrollConfig;
+
+  /**
+   * Enables hierarchical tree data rows with nested `children` and optional async lazy loading.
+   */
+  treeData?: boolean | TreeDataConfig<TData>;
+
+  /**
+   * Enables Excel-like keyboard cell navigation (Arrows, Home/End, Ctrl+C copy, Space select, Enter edit).
+   */
+  keyboardNavigation?: boolean | KeyboardNavigationConfig;
+
+  /**
+   * Shows a Print button in the toolbar to print filtered rows and visible columns cleanly.
+   */
+  printable?: boolean;
+
+  /**
+   * Configures Undo / Redo history (Ctrl+Z / Ctrl+Y) and flash highlighting for inline cell edits.
+   */
+  undoRedo?: boolean | UndoRedoConfig;
+
+  /**
+   * Custom component overrides for internal UI regions while keeping all table state & logic intact.
+   */
+  slots?: TableSlots<TData>;
 
   // ==========================================
   // BACKWARD COMPATIBILITY PROPS (Legacy Wasel)

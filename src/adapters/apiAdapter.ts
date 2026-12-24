@@ -56,6 +56,10 @@ export function normalizeApiResponse<TData = any>(
               transformed.meta.totalPages !== undefined
                 ? transformed.meta.totalPages
                 : Math.max(1, Math.ceil((transformed.meta.total || data.length) / (transformed.meta.pageSize || pageSize))),
+            ...(transformed.meta.nextCursor !== undefined ? { nextCursor: transformed.meta.nextCursor } : {}),
+            ...(transformed.meta.prevCursor !== undefined ? { prevCursor: transformed.meta.prevCursor } : {}),
+            ...(transformed.meta.hasNextPage !== undefined ? { hasNextPage: transformed.meta.hasNextPage } : {}),
+            ...(transformed.meta.hasPrevPage !== undefined ? { hasPrevPage: transformed.meta.hasPrevPage } : {}),
           }
         : extractPaginationMeta(rawResponse, config.response, page, pageSize, data.length);
 

@@ -11,6 +11,7 @@ import {
 export interface EnterpriseOrdersTabProps {
   selectedPreset: TablePreset;
   isDarkMode: boolean;
+  isRtl?: boolean;
   onViewInvoice: (order: EnterpriseOrder) => void;
   showToast: (msg: string) => void;
 }
@@ -18,12 +19,15 @@ export interface EnterpriseOrdersTabProps {
 export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
   selectedPreset,
   isDarkMode,
+  isRtl = false,
   onViewInvoice,
   showToast,
 }) => {
   const enterpriseTableRef = useRef<TableInstance<EnterpriseOrder>>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [enterpriseFilterTier, setEnterpriseFilterTier] = useState<string | null>(null);
+  const [groupByKey, setGroupByKey] = useState<string | null>(null);
+  const [previewCards, setPreviewCards] = useState(false);
 
   const kpiStats = useMemo(() => {
     const totalGmv = REAL_WORLD_ORDERS_DB.reduce((sum, o) => sum + o.totalAmount, 0);
@@ -125,17 +129,81 @@ export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
         </div>
       )}
 
+      {/* Feature Hint Pill Strip */}
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-gray-200/80 dark:border-gray-800 text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+        <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold">v2.0.0 Tips</span>
+        <span>⌨️ Arrows / Ctrl+C / Space / Enter</span>
+        <span className="text-gray-300 dark:text-gray-700">•</span>
+        <span>↩️ Double-click edit + Ctrl+Z / Ctrl+Y</span>
+        <span className="text-gray-300 dark:text-gray-700">•</span>
+        <span>↕️ Drag headers to reorder</span>
+        <span className="text-gray-300 dark:text-gray-700">•</span>
+        <span>↔️ Double-click divider to Auto-Fit</span>
+        <span className="text-gray-300 dark:text-gray-700">•</span>
+        <span>🔀 Shift+Click for Multi-Sort</span>
+        <span className="text-gray-300 dark:text-gray-700">•</span>
+        <span>🖨️ Print & Excel (.xls)</span>
+      </div>
+
       {/* Main Enterprise Table */}
       <AnyTable<EnterpriseOrder>
-        key={`ent-${selectedPreset}-${isDarkMode ? "dark" : "light"}`}
+        key={`ent-${selectedPreset}-${isDarkMode ? "dark" : "light"}-${isRtl ? "rtl" : "ltr"}`}
         preset={selectedPreset}
+        dir={isRtl ? "rtl" : "ltr"}
+        locale={isRtl ? "ar" : "en"}
         tableRef={enterpriseTableRef}
         title="Enterprise Orders & Logistics Fulfillment"
-        subtitle="v1.4.0 Showcase: Column Visibility, Per-Column Filters (try >=50000), Expandable Details, Double-Click Inline Editing, Bulk Actions & Summary Footer."
+        subtitle="Keyboard Nav (Arrows/Ctrl+C/Space/Enter) • Undo/Redo (Ctrl+Z) • Excel .xls & Print • Saved Views • Group By • Reorder • Auto-Fit."
         rowKey="id"
-        exportable={{ csv: true, json: true, filename: "enterprise-orders" }}
-        resizableColumns={true}
+        exportable={{
+          csv: true,
+          excel: true,
+          json: true,
+          print: true,
+          fetchAllRows: true,
+          filename: "enterprise-orders",
+        }}
+        printable={true}
+        keyboardNavigation={{
+          onCopyCell: ({ text }) => showToast(`Copied cell value: ${text}`),
+        }}
+        undoRedo={{ maxHistory: 30, highlightDuration: 1800 }}
+        resizableColumns={{ storageKey: "demo_enterprise_orders" }}
+        reorderableColumns={{ storageKey: "demo_enterprise_orders" }}
+        sorting={{ multi: true }}
+        responsiveMode={{ mode: "cards", alwaysCards: previewCards }}
         columnVisibility={{ storageKey: "demo_enterprise_orders" }}
+        groupBy={groupByKey ? { key: groupByKey, label: groupByKey, showCount: true, showSubtotals: true } : null}
+        savedViews={{
+          storageKey: "demo_enterprise_orders_views",
+          presets: [
+            {
+              id: "preset-paid-high",
+              name: "High Value Paid",
+              icon: "💰",
+              state: {
+                filters: { paymentStatus: "Paid", totalAmount: ">=50000" },
+                sorts: [{ key: "totalAmount", order: "desc" }],
+              },
+            },
+            {
+              id: "preset-in-transit",
+              name: "In Transit",
+              icon: "🚚",
+              state: {
+                filters: { fulfillmentStatus: "In Transit" },
+              },
+            },
+            {
+              id: "preset-grouped-status",
+              name: "By Fulfillment",
+              icon: "📊",
+              state: {
+                groupBy: "fulfillmentStatus",
+              },
+            },
+          ],
+        }}
         columnFilters={{ defaultOpen: true }}
         expandable={{
           render: (row) => (
@@ -251,6 +319,34 @@ export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
               <option value="Standard">Standard</option>
             </select>
 
+            <select
+              value={groupByKey || ""}
+              onChange={(e) => {
+                const val = e.target.value || null;
+                setGroupByKey(val);
+              }}
+              className="px-3 py-2 rounded-xl bg-gray-100 dark:bg-slate-800 text-xs font-bold text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 focus:outline-none cursor-pointer"
+              title="Group rows by column"
+            >
+              <option value="">No Grouping</option>
+              <option value="fulfillmentStatus">📊 Group: Fulfillment</option>
+              <option value="paymentStatus">💳 Group: Payment</option>
+              <option value="shippingAddress.city">📍 Group: City</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setPreviewCards((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 cursor-pointer ${
+                previewCards
+                  ? "bg-primary/15 text-primary border-primary/40"
+                  : "bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700 hover:bg-gray-200 dark:hover:bg-slate-700"
+              }`}
+              title="Toggle mobile cards preview"
+            >
+              <span>{previewCards ? "📋 Table View" : "📱 Mobile Cards"}</span>
+            </button>
+
             <button
               onClick={() => {
                 showToast("Opened 'Create New Order' Wizard!");
@@ -270,6 +366,8 @@ export const EnterpriseOrdersTab: React.FC<EnterpriseOrdersTabProps> = ({
             minWidth: 100,
             sortable: true,
             hideable: false,
+            reorderable: false,
+            cardTitle: true,
             summary: "count",
             render: (val) => (
               <span className="font-mono font-bold text-xs text-primary bg-primary/10 px-2 py-1 rounded-lg border border-primary/20">

@@ -4,6 +4,7 @@ import {
   TableState,
   TableInstance,
   ExportScope,
+  ExportFormat,
   ExportContext,
 } from "../types/table.types";
 import { ColumnFilterOption } from "../types/column.types";
@@ -21,6 +22,13 @@ import { useAnyTableSelection } from "../hooks/useAnyTableSelection";
 import { useAnyTableVirtualizer } from "../hooks/useAnyTableVirtualizer";
 import { useAnyTableColumnVisibility } from "../hooks/useAnyTableColumnVisibility";
 import { useAnyTableColumnFilters } from "../hooks/useAnyTableColumnFilters";
+import { useAnyTableColumnOrder } from "../hooks/useAnyTableColumnOrder";
+import { useAnyTableColumnResizing } from "../hooks/useAnyTableColumnResizing";
+import { useAnyTableResponsive } from "../hooks/useAnyTableResponsive";
+import { useAnyTableGrouping } from "../hooks/useAnyTableGrouping";
+import { useAnyTableSavedViews } from "../hooks/useAnyTableSavedViews";
+import { useAnyTableTree } from "../hooks/useAnyTableTree";
+import { useAnyTableEditHistory } from "../hooks/useAnyTableEditHistory";
 import { useAnyTableExpand } from "../hooks/useAnyTableExpand";
 import { AnyTableThemeProvider, useAnyTableTheme } from "../theme/themeContext";
 import { TableToolbar } from "./TableToolbar";
@@ -32,9 +40,16 @@ import { TableEmptyState } from "./TableEmptyState";
 import { TableErrorState } from "./TableErrorState";
 import { TableBulkBar } from "./TableBulkBar";
 import { TableFooter } from "./TableFooter";
+import { TableCardList } from "./TableCardList";
+import { TableSavedViewsBar } from "./TableSavedViewsBar";
 import { getNestedValue } from "../adapters/objectUtils";
 import { resolveMessages } from "../i18n";
-import { exportToCsv, exportToJson } from "../export/exportEngine";
+import {
+  exportToCsv,
+  exportToExcel,
+  exportToJson,
+  printTableData,
+} from "../export/exportEngine";
 
 export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
   const {
@@ -80,12 +95,22 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     messages: customMessages,
     exportable = false,
     resizableColumns = false,
+    reorderableColumns = false,
+    responsiveMode = "scroll",
     columnVisibility,
     columnFilters,
     expandable,
     onCellEdit,
     bulkActions,
     showSummary = true,
+    groupBy,
+    savedViews,
+    infiniteScroll,
+    treeData,
+    keyboardNavigation = false,
+    printable = false,
+    undoRedo,
+    slots,
 
     // Legacy Wasel Props
     thead,
@@ -144,7 +169,37 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     });
   }, [resolvedData, rawColumns, autoColumns, thead, headerData]);
 
-  // 2b. Column Visibility & Column Filters Hooks
+  const sharedStorageKey = useMemo(() => {
+    if (typeof columnVisibility === "object" && columnVisibility !== null && columnVisibility.storageKey) {
+      return columnVisibility.storageKey;
+    }
+    if (typeof reorderableColumns === "object" && reorderableColumns !== null && reorderableColumns.storageKey) {
+      return reorderableColumns.storageKey;
+    }
+    if (typeof resizableColumns === "object" && resizableColumns !== null && resizableColumns.storageKey) {
+      return resizableColumns.storageKey;
+    }
+    if (typeof savedViews === "object" && savedViews !== null && savedViews.storageKey) {
+      return savedViews.storageKey;
+    }
+    return undefined;
+  }, [columnVisibility, reorderableColumns, resizableColumns, savedViews]);
+
+  // 2b. Column Order, Visibility & Filters Hooks
+  const {
+    enabled: isColumnReorderingEnabled,
+    columnOrder,
+    orderedColumns,
+    moveColumn,
+    setColumnOrder,
+    resetColumnOrder,
+    isModified: isColumnOrderModified,
+  } = useAnyTableColumnOrder<TData>({
+    columns: resolvedColumns,
+    config: reorderableColumns,
+    fallbackStorageKey: sharedStorageKey,
+  });
+
   const {
     enabled: isColumnVisibilityEnabled,
     allowReset: allowResetColumns,
@@ -156,7 +211,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     resetColumnVisibility,
     isModified: isVisibilityModified,
   } = useAnyTableColumnVisibility<TData>({
-    columns: resolvedColumns,
+    columns: orderedColumns,
     config: columnVisibility,
   });
 
@@ -169,16 +224,20 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     isFilterRowOpen,
     toggleFilterRow,
     setColumnFilter,
+    setAllColumnFilters,
     clearColumnFilters,
   } = useAnyTableColumnFilters({
     config: columnFilters,
   });
 
-  // 3. Column Width Resizing State
-  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
-  const handleResizeColumn = useCallback((key: string, width: number) => {
-    setColumnWidths((prev) => ({ ...prev, [key]: width }));
-  }, []);
+  const {
+    isCardView,
+    renderCard,
+  } = useAnyTableResponsive<TData>({
+    config: responsiveMode,
+  });
+
+  const tableElRef = useRef<HTMLTableElement | null>(null);
 
   // 4. Resolve Row Key
   const rowKeyResolver = useCallback(
@@ -209,10 +268,13 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
 
   const {
     enabled: isSortingEnabled,
+    multiEnabled: isMultiSortEnabled,
     sortBy,
     sortOrder,
+    sorts,
     toggleSort,
     setSorting,
+    setMultiSorting,
     resetSorting,
   } = useAnyTableSorting({ config: sorting });
 
@@ -269,7 +331,37 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     return Boolean(virtualized);
   }, [virtualized]);
 
+  const isInfiniteScroll = useMemo(() => {
+    if (typeof infiniteScroll === "object" && infiniteScroll !== null) {
+      return infiniteScroll.enabled !== false;
+    }
+    if (infiniteScroll === true) return true;
+    return typeof pagination === "object" && pagination !== null && pagination.mode === "infinite";
+  }, [infiniteScroll, pagination]);
+
+  const infiniteScrollConfig = useMemo(() => {
+    if (typeof infiniteScroll === "object" && infiniteScroll !== null) return infiniteScroll;
+    return {};
+  }, [infiniteScroll]);
+
+  const infiniteThreshold = infiniteScrollConfig.threshold ?? 150;
+  const infiniteMaxHeight = infiniteScrollConfig.maxHeight ?? 560;
+  const infinitePageSize = infiniteScrollConfig.pageSize;
+
+  const isTreeDataEnabled =
+    typeof treeData === "object" && treeData !== null
+      ? treeData.enabled !== false
+      : Boolean(treeData);
+
+  const treeChildrenKey =
+    typeof treeData === "object" && treeData !== null && treeData.childrenKey
+      ? String(treeData.childrenKey)
+      : "children";
+
   const resolvedPaginationConfig = useMemo(() => {
+    if (isInfiniteScroll) {
+      return false;
+    }
     if (pagination !== undefined) {
       return pagination;
     }
@@ -277,7 +369,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       return false;
     }
     return true;
-  }, [isVirtualRequested, pagination]);
+  }, [isInfiniteScroll, isVirtualRequested, pagination]);
 
   const paginationEnabled = useMemo(() => {
     if (typeof resolvedPaginationConfig === "object" && resolvedPaginationConfig !== null) {
@@ -292,6 +384,10 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     allFilteredRows,
     totalRecords,
     loading,
+    isLoadingMore,
+    hasMore,
+    nextCursor,
+    loadMore,
     error,
     refresh,
     isServerMode,
@@ -303,11 +399,182 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     columnFilters: debouncedActiveFilters,
     sortBy,
     sortOrder,
+    sorts,
     page: activePage,
     pageSize: activePageSize,
     paginationEnabled,
     manualLoading,
+    infiniteScroll: isInfiniteScroll,
+    infinitePageSize,
+    rowKeyResolver,
+    onLoadMoreSuccess: infiniteScrollConfig.onLoadMore,
+    treeDataEnabled: isTreeDataEnabled,
+    treeChildrenKey,
   });
+
+  // 7a. Hierarchical Tree Data Hook
+  const {
+    enabled: hasTreeData,
+    indentSize: treeIndentSize,
+    expandedKeyList: treeExpandedKeys,
+    renderItems: treeRenderItems,
+    flatVisibleRows: treeFlatVisibleRows,
+    toggleTreeNode,
+    expandAllTreeRows,
+    collapseAllTreeRows,
+  } = useAnyTableTree<TData>({
+    config: treeData,
+    rows,
+    rowKeyResolver,
+  });
+
+  // 7b. Row Grouping + Per-Group Subtotals Hook
+  const {
+    enabled: isGroupingEnabled,
+    groupByKey,
+    groupConfig,
+    collapsedGroupKeys,
+    renderItems: groupedRenderItems,
+    setGroupBy,
+    toggleGroup,
+    expandAllGroups,
+    collapseAllGroups,
+  } = useAnyTableGrouping<TData>({
+    groupBy,
+    rows: hasTreeData ? treeFlatVisibleRows : rows,
+    uncategorizedLabel: resolvedMessages.uncategorized,
+  });
+
+  // Unified items stream (GroupBy takes precedence when active, otherwise TreeData, otherwise flat rows)
+  const unifiedRenderItems = isGroupingEnabled
+    ? groupedRenderItems
+    : hasTreeData
+    ? treeRenderItems
+    : null;
+
+  // 3. Persistent Column Resizing & Auto-Fit Hook
+  const {
+    enabled: isColumnResizingEnabled,
+    autoFitOnDoubleClick,
+    columnWidths,
+    setColumnWidth,
+    autoFitColumn,
+    resetColumnWidths,
+    isModified: isColumnWidthsModified,
+  } = useAnyTableColumnResizing<TData>({
+    columns: orderedColumns,
+    rows: hasTreeData ? treeFlatVisibleRows : rows,
+    config: resizableColumns,
+    fallbackStorageKey: sharedStorageKey,
+  });
+
+  // 3b. Saved Views / Presets Hook
+  const {
+    enabled: isSavedViewsEnabled,
+    allowCreate: allowCreateViews,
+    views: savedViewsList,
+    activeViewId,
+    resolveView,
+    saveView,
+    deleteView,
+    defaultViewId,
+  } = useAnyTableSavedViews({
+    config: savedViews,
+    fallbackStorageKey: sharedStorageKey,
+  });
+
+  const applyViewState = useCallback(
+    (viewId: string | null) => {
+      const target = resolveView(viewId);
+      if (!target) {
+        clearSearch();
+        clearColumnFilters();
+        resetSorting();
+        resetColumnVisibility();
+        resetColumnOrder();
+        setGroupBy(null);
+        return;
+      }
+      const st = target.state;
+      setSearch(st.search ?? "");
+      setAllColumnFilters(st.filters ?? {});
+      if (st.sorts) {
+        setMultiSorting(st.sorts);
+      } else {
+        resetSorting();
+      }
+      if (st.hiddenColumns) {
+        setHiddenColumns(st.hiddenColumns);
+      }
+      if (st.columnOrder && st.columnOrder.length > 0) {
+        setColumnOrder(st.columnOrder);
+      }
+      if (st.groupBy !== undefined) {
+        setGroupBy(st.groupBy);
+      }
+    },
+    [
+      resolveView,
+      clearSearch,
+      clearColumnFilters,
+      resetSorting,
+      resetColumnVisibility,
+      resetColumnOrder,
+      setGroupBy,
+      setSearch,
+      setAllColumnFilters,
+      setMultiSorting,
+      setHiddenColumns,
+      setColumnOrder,
+    ]
+  );
+
+  const handleSaveCurrentView = useCallback(
+    (name: string) => {
+      return saveView(name, {
+        search: searchQuery,
+        filters: debouncedActiveFilters,
+        sorts,
+        hiddenColumns: hiddenColumnKeys,
+        columnOrder,
+        columnWidths,
+        groupBy: groupByKey,
+      });
+    },
+    [
+      saveView,
+      searchQuery,
+      debouncedActiveFilters,
+      sorts,
+      hiddenColumnKeys,
+      columnOrder,
+      columnWidths,
+      groupByKey,
+    ]
+  );
+
+  const appliedDefaultViewRef = useRef(false);
+  useEffect(() => {
+    if (appliedDefaultViewRef.current) return;
+    if (isSavedViewsEnabled && defaultViewId) {
+      appliedDefaultViewRef.current = true;
+      applyViewState(defaultViewId);
+    }
+  }, [isSavedViewsEnabled, defaultViewId, applyViewState]);
+
+  const handleAutoFitColumn = useCallback(
+    (key: string, tableEl?: HTMLTableElement | null) => {
+      autoFitColumn(key, tableEl ?? tableElRef.current);
+    },
+    [autoFitColumn]
+  );
+
+  const isLayoutModified = isColumnOrderModified || isColumnWidthsModified;
+  const handleResetLayout = useCallback(() => {
+    resetColumnVisibility();
+    resetColumnOrder();
+    resetColumnWidths();
+  }, [resetColumnVisibility, resetColumnOrder, resetColumnWidths]);
 
   const {
     enabled: isPaginationEnabled,
@@ -394,8 +661,9 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     return map;
   }, [isColumnFiltersEnabled, resolvedData, resolvedColumns]);
 
-  // 8. Virtualization Hook
+  // 8. Virtualization Hook (handles flat rows, grouped render items, or tree render items!)
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const totalVirtualCount = unifiedRenderItems ? unifiedRenderItems.length : rows.length;
 
   const {
     isVirtualized,
@@ -407,14 +675,67 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     sliceRows: virtualSliceRows,
   } = useAnyTableVirtualizer({
     config: virtualized,
-    totalCount: rows.length,
+    totalCount: totalVirtualCount,
     scrollContainerRef,
+    onReachEnd: isInfiniteScroll ? loadMore : undefined,
+    reachEndThreshold: infiniteThreshold,
   });
 
+  // Non-virtualized Infinite Scroll listener
+  const loadMoreRef = useRef(loadMore);
+  loadMoreRef.current = loadMore;
+  useEffect(() => {
+    if (!isInfiniteScroll || isVirtualized) return;
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const handleScroll = () => {
+      if (
+        el.scrollHeight > 0 &&
+        el.scrollHeight - (el.scrollTop + el.clientHeight) <= infiniteThreshold
+      ) {
+        loadMoreRef.current();
+      }
+    };
+
+    el.addEventListener("scroll", handleScroll, { passive: true });
+    return () => el.removeEventListener("scroll", handleScroll);
+  }, [isInfiniteScroll, isVirtualized, infiniteThreshold]);
+
+  const displayItems = useMemo(() => {
+    if (!unifiedRenderItems) return null;
+    if (!isVirtualized) return unifiedRenderItems;
+    return virtualSliceRows(unifiedRenderItems);
+  }, [unifiedRenderItems, isVirtualized, virtualSliceRows]);
+
   const displayRows = useMemo(() => {
+    if (unifiedRenderItems) {
+      return hasTreeData ? treeFlatVisibleRows : rows;
+    }
     if (!isVirtualized) return rows;
     return virtualSliceRows(rows);
-  }, [isVirtualized, rows, virtualSliceRows]);
+  }, [unifiedRenderItems, hasTreeData, treeFlatVisibleRows, rows, isVirtualized, virtualSliceRows]);
+
+  const activeSelectionRows = hasTreeData ? treeFlatVisibleRows : rows;
+
+  // 8b. Inline Edit History (Undo / Redo + Cell Flash Highlight)
+  const {
+    enabled: isUndoRedoEnabled,
+    showToolbarButtons: showUndoRedoButtons,
+    optimisticEdits: editOptimisticEdits,
+    highlightedCells,
+    canUndo,
+    canRedo,
+    editHistoryLength,
+    commitEdit: handleCommitCellEdit,
+    undoEdit,
+    redoEdit,
+    clearEditHistory,
+  } = useAnyTableEditHistory<TData>({
+    rows: activeSelectionRows,
+    onCellEdit,
+    config: undoRedo,
+  });
 
   // 9. Selection Hook
   const {
@@ -426,7 +747,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     allSelected,
     isIndeterminate,
   } = useAnyTableSelection<TData>({
-    rows,
+    rows: activeSelectionRows,
     rowKeyResolver,
     onSelectionChange,
   });
@@ -463,12 +784,93 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     resolvedDir,
   ]);
 
-  // 11. Native Export Handler
+  // 11. Native Export & Print Handler (shared Server fetchAllRows logic)
   const [isExporting, setIsExporting] = useState<boolean>(false);
+
+  const buildAllRowsFetchParams = useCallback((): ApiFetcherParams => {
+    const paramNames = api?.paramNames || {};
+    const pageKey = paramNames.pageParam || "page";
+    const pageSizeKey = paramNames.pageSizeParam || "limit";
+    const searchKey = paramNames.searchParam || "q";
+    const sortByKey = paramNames.sortByParam || "sortBy";
+    const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+    const sortsKey = paramNames.sortsParam || "sorts";
+    const filtersKey = paramNames.filtersParam || "filters";
+    const hasFilters = Object.keys(debouncedActiveFilters).length > 0;
+
+    return {
+      [pageKey]: 1,
+      [pageSizeKey]: totalRecords || 999999,
+      page: 1,
+      pageSize: totalRecords || 999999,
+      ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
+      ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
+      ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+      ...(sorts.length > 0 ? { [sortsKey]: sorts, sorts } : {}),
+      ...(hasFilters ? { [filtersKey]: debouncedActiveFilters, filters: debouncedActiveFilters } : {}),
+      ...(api?.params || {}),
+      all: true,
+    };
+  }, [api, totalRecords, searchQuery, sortBy, sortOrder, sorts, debouncedActiveFilters]);
+
+  const executeFormatExport = useCallback(
+    (format: ExportFormat, targetRows: TData[], filename: string) => {
+      if (format === "json") {
+        exportToJson(targetRows, filename);
+      } else if (format === "excel") {
+        exportToExcel(targetRows, visibleColumns, filename, {
+          sheetName: typeof title === "string" ? title : "Sheet1",
+          dir: resolvedDir,
+        });
+      } else {
+        exportToCsv(targetRows, visibleColumns, filename);
+      }
+    },
+    [visibleColumns, title, resolvedDir]
+  );
+
+  const resolveExportRows = useCallback(
+    async (effectiveScope: ExportScope): Promise<TData[]> => {
+      const exportConfig = typeof exportable === "object" ? exportable : {};
+
+      if (effectiveScope === "selected" && selectedRows.length > 0) {
+        return selectedRows;
+      }
+      if (effectiveScope === "current-page") {
+        return rows;
+      }
+      if (!isServerMode) {
+        return allFilteredRows && allFilteredRows.length > 0 ? allFilteredRows : rows;
+      }
+
+      if (exportConfig.fetchAllRows) {
+        setIsExporting(true);
+        try {
+          const fetchParams = buildAllRowsFetchParams();
+          if (typeof exportConfig.fetchAllRows === "function") {
+            return await exportConfig.fetchAllRows(fetchParams);
+          }
+          if (exportConfig.fetchAllRows === true && api?.fetcher) {
+            const rawResult = await api.fetcher(fetchParams);
+            const normalized = normalizeApiResponse<TData>(rawResult, api, fetchParams);
+            return normalized.data;
+          }
+        } finally {
+          setIsExporting(false);
+        }
+      }
+
+      console.warn(
+        "AnyTable: Exporting current page only. For server-side pagination, configure 'exportable.fetchAllRows' or 'exportable.onExport' to fetch all filtered records."
+      );
+      return rows;
+    },
+    [exportable, selectedRows, rows, isServerMode, allFilteredRows, buildAllRowsFetchParams, api]
+  );
 
   const handleExport = useCallback(
     async (
-      format: "csv" | "json" = "csv",
+      format: ExportFormat = "csv",
       customFilename?: string,
       scopeOverride?: ExportScope
     ): Promise<void> => {
@@ -480,20 +882,16 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
           ? title.toLowerCase().replace(/\s+/g, "-")
           : "table-export");
 
-      // Determine effective scope
       let effectiveScope: ExportScope = scopeOverride || exportConfig.scope || "auto";
       if (effectiveScope === "auto") {
         if (!isServerMode) {
           effectiveScope = "all";
         } else {
           effectiveScope =
-            exportConfig.fetchAllRows || exportConfig.onExport
-              ? "all"
-              : "current-page";
+            exportConfig.fetchAllRows || exportConfig.onExport ? "all" : "current-page";
         }
       }
 
-      // Check for custom onExport handler first
       if (typeof exportConfig.onExport === "function") {
         setIsExporting(true);
         try {
@@ -503,6 +901,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
             search: searchQuery,
             sortBy,
             sortOrder,
+            sorts,
             filters: debouncedActiveFilters,
             params: api?.params,
             currentPageRows: rows,
@@ -511,12 +910,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
             totalRecords,
             columns: visibleColumns,
             defaultExport: (customRows, customName) => {
-              const fname = customName || defaultName;
-              if (format === "json") {
-                exportToJson(customRows, fname);
-              } else {
-                exportToCsv(customRows, visibleColumns, fname);
-              }
+              executeFormatExport(format, customRows, customName || defaultName);
             },
           };
           await exportConfig.onExport(format, exportContext);
@@ -526,112 +920,8 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         return;
       }
 
-      // Handle based on scope
-      if (effectiveScope === "selected" && selectedRows.length > 0) {
-        if (format === "json") {
-          exportToJson(selectedRows, defaultName);
-        } else {
-          exportToCsv(selectedRows, visibleColumns, defaultName);
-        }
-        return;
-      }
-
-      if (effectiveScope === "current-page") {
-        if (format === "json") {
-          exportToJson(rows, defaultName);
-        } else {
-          exportToCsv(rows, visibleColumns, defaultName);
-        }
-        return;
-      }
-
-      // effectiveScope is "all"
-      if (!isServerMode) {
-        const targetRows =
-          allFilteredRows && allFilteredRows.length > 0 ? allFilteredRows : rows;
-        if (format === "json") {
-          exportToJson(targetRows, defaultName);
-        } else {
-          exportToCsv(targetRows, visibleColumns, defaultName);
-        }
-        return;
-      }
-
-      // Server mode:
-      if (exportConfig.fetchAllRows) {
-        setIsExporting(true);
-        try {
-          let rowsToExport: TData[] = [];
-          if (typeof exportConfig.fetchAllRows === "function") {
-            const paramNames = api?.paramNames || {};
-            const pageKey = paramNames.pageParam || "page";
-            const pageSizeKey = paramNames.pageSizeParam || "limit";
-            const searchKey = paramNames.searchParam || "q";
-            const sortByKey = paramNames.sortByParam || "sortBy";
-            const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
-            const filtersKey = paramNames.filtersParam || "filters";
-            const hasFilters = Object.keys(debouncedActiveFilters).length > 0;
-
-            const fetchParams: ApiFetcherParams = {
-              [pageKey]: 1,
-              [pageSizeKey]: totalRecords || 999999,
-              page: 1,
-              pageSize: totalRecords || 999999,
-              ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
-              ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
-              ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
-              ...(hasFilters ? { [filtersKey]: debouncedActiveFilters, filters: debouncedActiveFilters } : {}),
-              ...(api?.params || {}),
-              all: true,
-            };
-            rowsToExport = await exportConfig.fetchAllRows(fetchParams);
-          } else if (exportConfig.fetchAllRows === true && api?.fetcher) {
-            const paramNames = api.paramNames || {};
-            const pageKey = paramNames.pageParam || "page";
-            const pageSizeKey = paramNames.pageSizeParam || "limit";
-            const searchKey = paramNames.searchParam || "q";
-            const sortByKey = paramNames.sortByParam || "sortBy";
-            const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
-            const filtersKey = paramNames.filtersParam || "filters";
-            const hasFilters = Object.keys(debouncedActiveFilters).length > 0;
-
-            const fetchParams: ApiFetcherParams = {
-              [pageKey]: 1,
-              [pageSizeKey]: totalRecords || 999999,
-              page: 1,
-              pageSize: totalRecords || 999999,
-              ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
-              ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
-              ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
-              ...(hasFilters ? { [filtersKey]: debouncedActiveFilters, filters: debouncedActiveFilters } : {}),
-              ...(api.params || {}),
-              all: true,
-            };
-            const rawResult = await api.fetcher(fetchParams);
-            const normalized = normalizeApiResponse<TData>(rawResult, api, fetchParams);
-            rowsToExport = normalized.data;
-          }
-
-          if (format === "json") {
-            exportToJson(rowsToExport, defaultName);
-          } else {
-            exportToCsv(rowsToExport, visibleColumns, defaultName);
-          }
-        } finally {
-          setIsExporting(false);
-        }
-        return;
-      }
-
-      // Server mode fallback if neither fetchAllRows nor onExport provided
-      console.warn(
-        "AnyTable: Exporting current page only. For server-side pagination, configure 'exportable.fetchAllRows' or 'exportable.onExport' to fetch all filtered records."
-      );
-      if (format === "json") {
-        exportToJson(rows, defaultName);
-      } else {
-        exportToCsv(rows, visibleColumns, defaultName);
-      }
+      const targetRows = await resolveExportRows(effectiveScope);
+      executeFormatExport(format, targetRows, defaultName);
     },
     [
       exportable,
@@ -640,16 +930,36 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       searchQuery,
       sortBy,
       sortOrder,
+      sorts,
       debouncedActiveFilters,
-      visibleColumns,
       api,
       rows,
-      allFilteredRows,
       selectedRows,
       selectedKeys,
       totalRecords,
-      resolvedColumns,
+      visibleColumns,
+      executeFormatExport,
+      resolveExportRows,
     ]
+  );
+
+  const handlePrint = useCallback(
+    async (scopeOverride?: ExportScope): Promise<void> => {
+      const exportConfig = typeof exportable === "object" ? exportable : {};
+      let effectiveScope: ExportScope = scopeOverride || exportConfig.scope || "auto";
+      if (effectiveScope === "auto") {
+        effectiveScope = !isServerMode || exportConfig.fetchAllRows ? "all" : "current-page";
+      }
+      const targetRows = await resolveExportRows(effectiveScope);
+      printTableData(targetRows, visibleColumns, {
+        title: typeof title === "string" ? title : "AnyTable Report",
+        subtitle: typeof subtitle === "string" ? subtitle : "",
+        dir: resolvedDir,
+        locale,
+        messages: resolvedMessages,
+      });
+    },
+    [exportable, isServerMode, resolveExportRows, visibleColumns, title, subtitle, resolvedDir, locale, resolvedMessages]
   );
 
   // 12. Controller Ref Exposure
@@ -667,6 +977,10 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     clearSelection,
     scrollToIndex,
     exportData: handleExport,
+    printData: handlePrint,
+    undoEdit,
+    redoEdit,
+    clearEditHistory,
     isExporting,
     setColumnFilter,
     clearColumnFilters,
@@ -676,6 +990,24 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
     toggleExpandRow,
     expandAllRows,
     collapseAllRows,
+    setMultiSorting,
+    setColumnOrder,
+    moveColumn,
+    resetColumnOrder,
+    setColumnWidth,
+    autoFitColumn: handleAutoFitColumn,
+    resetColumnWidths,
+    setGroupBy,
+    toggleGroup,
+    expandAllGroups,
+    collapseAllGroups,
+    applyView: applyViewState,
+    saveCurrentView: handleSaveCurrentView,
+    deleteView,
+    loadMore,
+    toggleTreeNode,
+    expandAllTreeRows,
+    collapseAllTreeRows,
     getState: (): TableState<TData> => ({
       data: rows,
       loading,
@@ -687,9 +1019,24 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
       search: searchQuery,
       sortBy,
       sortOrder,
+      sorts,
       filters: debouncedActiveFilters,
       hiddenColumns: hiddenColumnKeys,
+      columnOrder,
+      columnWidths,
+      groupBy: groupByKey,
+      collapsedGroups: collapsedGroupKeys,
+      activeViewId,
+      savedViews: savedViewsList,
+      hasMore,
+      isLoadingMore,
+      nextCursor,
+      treeExpandedKeys,
+      canUndo,
+      canRedo,
+      editHistoryLength,
       expandedRowKeys: expandedKeyList,
+      isCardView,
       selectedRowKeys: Array.from(selectedKeys),
       selectedRows,
       isServerMode,
@@ -715,26 +1062,66 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
   const tableContainerStyle = useMemo<React.CSSProperties>(() => {
     const s: React.CSSProperties = {};
     if (theme.borderRadius) s.borderRadius = theme.borderRadius;
-    if (isVirtualized) {
-      s.maxHeight = typeof virtualMaxHeight === "number" ? `${virtualMaxHeight}px` : virtualMaxHeight;
+    if (isVirtualized || isInfiniteScroll) {
+      const h = isVirtualized ? virtualMaxHeight : infiniteMaxHeight;
+      s.maxHeight = typeof h === "number" ? `${h}px` : h;
       s.overflowY = "auto";
       s.position = "relative";
     }
     return s;
-  }, [theme.borderRadius, isVirtualized, virtualMaxHeight]);
+  }, [theme.borderRadius, isVirtualized, isInfiniteScroll, virtualMaxHeight, infiniteMaxHeight]);
+
+  const handleWrapperKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!isUndoRedoEnabled) return;
+      const targetTag = (e.target as HTMLElement)?.tagName;
+      if (
+        targetTag === "INPUT" ||
+        targetTag === "TEXTAREA" ||
+        targetTag === "SELECT" ||
+        (e.target as HTMLElement)?.isContentEditable
+      ) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        if (e.shiftKey) {
+          e.preventDefault();
+          redoEdit();
+        } else {
+          e.preventDefault();
+          undoEdit();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redoEdit();
+      }
+    },
+    [isUndoRedoEnabled, undoEdit, redoEdit]
+  );
+
+  const ToolbarComponent = slots?.toolbar || TableToolbar;
+  const SavedViewsComponent = slots?.savedViews || TableSavedViewsBar;
+  const BulkBarComponent = slots?.bulkBar || TableBulkBar;
+  const HeaderComponent = slots?.header || TableHeader;
+  const FooterComponent = slots?.footer || TableFooter;
+  const PaginationComponent = slots?.pagination || TablePagination;
+  const EmptyStateComponent = slots?.emptyState || TableEmptyState;
+  const ErrorStateComponent = slots?.errorState || TableErrorState;
+  const LoadingStateComponent = slots?.loadingState || TableSkeleton;
 
   return (
     <div
       dir={resolvedDir}
       lang={locale}
       style={themeStyle}
+      onKeyDown={handleWrapperKeyDown}
       className={`any-table-wrapper ${
         theme.classes?.container ||
         "w-full flex flex-col gap-4 font-sans text-gray-900 dark:text-gray-100"
       } ${className}`}
     >
       {/* Top Section Toolbar */}
-      <TableToolbar
+      <ToolbarComponent
         displayTitle={displayTitle}
         subtitle={subtitle}
         isSearchEnabled={isSearchEnabled}
@@ -743,6 +1130,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         clearSearch={clearSearch}
         isDebouncing={isDebouncing}
         searchPlaceholder={searchConfig.placeholder}
+        searchSlot={slots?.search}
         headerActions={headerActions}
         add={add}
         linkAdd={linkAdd}
@@ -751,6 +1139,13 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         exportable={exportable}
         onExport={handleExport}
         isExporting={isExporting}
+        printable={printable}
+        onPrint={handlePrint}
+        showUndoRedo={showUndoRedoButtons}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undoEdit}
+        onRedo={redoEdit}
         hasSelectedRows={selectedRows.length > 0}
         dir={resolvedDir}
         columnVisibilityEnabled={isColumnVisibilityEnabled}
@@ -760,17 +1155,35 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         onResetColumnVisibility={resetColumnVisibility}
         allowResetColumns={allowResetColumns}
         isVisibilityModified={isVisibilityModified}
+        isLayoutModified={isLayoutModified}
+        onResetLayout={handleResetLayout}
         columnFiltersEnabled={isColumnFiltersEnabled}
         isFilterRowOpen={isFilterRowOpen}
         onToggleFilterRow={toggleFilterRow}
         activeFilterCount={activeFilterCount}
         onClearColumnFilters={clearColumnFilters}
         showClearFilters={showClearFilters}
+        totalRecords={totalRecords}
+        refresh={refresh}
       />
+
+      {/* Saved Views / Presets Bar */}
+      {isSavedViewsEnabled && (
+        <SavedViewsComponent
+          views={savedViewsList}
+          activeViewId={activeViewId}
+          allowCreate={allowCreateViews}
+          onSelectView={applyViewState}
+          onSaveView={handleSaveCurrentView}
+          onDeleteView={deleteView}
+          messages={resolvedMessages}
+          dir={resolvedDir}
+        />
+      )}
 
       {/* Contextual Bulk Actions Bar */}
       {selectable && bulkActions && bulkActions.length > 0 && (
-        <TableBulkBar
+        <BulkBarComponent
           selectedRows={selectedRows}
           selectedKeys={Array.from(selectedKeys)}
           bulkActions={bulkActions}
@@ -797,14 +1210,63 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
           ) : errorComponent ? (
             errorComponent
           ) : (
-            <TableErrorState
+            <ErrorStateComponent
               error={error}
               onRetry={refresh}
               messages={resolvedMessages}
             />
           )
+        ) : isCardView ? (
+          <TableCardList
+            rows={displayRows}
+            summaryRows={isServerMode ? rows : allFilteredRows}
+            columns={visibleColumns}
+            actions={resolvedActions}
+            actionContext={actionContext}
+            rowKeyResolver={rowKeyResolver}
+            loading={loading}
+            loadingComponent={loadingComponent}
+            emptyComponent={emptyComponent}
+            emptyTitle={emptyTitle}
+            emptyDescription={emptyDescription}
+            selectable={selectable}
+            selectedKeys={selectedKeys}
+            allSelected={allSelected}
+            isIndeterminate={isIndeterminate}
+            onToggleSelectRow={onToggleSelectRow}
+            onToggleSelectAll={handleToggleSelectAll}
+            onRowClick={onRowClick}
+            rowClassName={rowClassName}
+            isSortingEnabled={isSortingEnabled}
+            sorts={sorts}
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+            onSort={isSortingEnabled ? toggleSort : undefined}
+            onSetSorting={isSortingEnabled ? setSorting : undefined}
+            showColumnFilters={isColumnFiltersEnabled && isFilterRowOpen}
+            columnFilters={columnFilterValues}
+            onColumnFilterChange={setColumnFilter}
+            autoFilterOptionsByCol={autoFilterOptionsByCol}
+            expandable={expandable}
+            expandedKeys={expandedKeys}
+            isRowExpandable={isRowExpandable}
+            onToggleExpandRow={toggleExpandRow}
+            onCellEdit={onCellEdit ? handleCommitCellEdit : undefined}
+            externalOptimisticEdits={editOptimisticEdits}
+            highlightedCells={highlightedCells}
+            renderItems={displayItems ?? undefined}
+            groupConfig={groupConfig}
+            onToggleGroup={toggleGroup}
+            treeIndentSize={treeIndentSize}
+            onToggleTreeNode={toggleTreeNode}
+            showSummary={showSummary !== false}
+            renderCard={renderCard}
+            dir={resolvedDir}
+            messages={resolvedMessages}
+          />
         ) : (
           <table
+            ref={tableElRef}
             className={`${theme.classes?.table || "w-full border-collapse text-left rtl:text-right text-sm"} ${
               compact || theme.density === "compact" ? "text-xs" : ""
             } ${
@@ -812,13 +1274,15 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
             } ${tableClassName}`}
           >
             {showHeader && (
-              <TableHeader
+              <HeaderComponent
                 columns={visibleColumns}
                 hasActions={hasActions}
                 actionsTitle={actionsTitle}
                 actionsWidth={actionsWidth}
                 sortBy={sortBy}
                 sortOrder={sortOrder}
+                sorts={sorts}
+                multiSortEnabled={isMultiSortEnabled}
                 onSort={isSortingEnabled ? toggleSort : undefined}
                 hasExpandable={hasExpandable}
                 selectable={selectable}
@@ -826,12 +1290,16 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
                 isIndeterminate={isIndeterminate}
                 onToggleSelectAll={handleToggleSelectAll}
                 headerClassName={headerClassName}
-                sticky={stickyHeader || isVirtualized}
+                sticky={stickyHeader || isVirtualized || isInfiniteScroll}
                 messages={resolvedMessages}
                 dir={resolvedDir}
-                resizableColumns={resizableColumns}
+                resizableColumns={isColumnResizingEnabled}
+                autoFitOnDoubleClick={autoFitOnDoubleClick}
                 columnWidths={columnWidths}
-                onResizeColumn={handleResizeColumn}
+                onResizeColumn={setColumnWidth}
+                onAutoFitColumn={handleAutoFitColumn}
+                reorderableColumns={isColumnReorderingEnabled}
+                onMoveColumn={moveColumn}
                 pinnedStyles={pinnedStyles}
                 showColumnFilters={isColumnFiltersEnabled && isFilterRowOpen}
                 columnFilters={columnFilterValues}
@@ -845,7 +1313,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
               loadingComponent ? (
                 loadingComponent
               ) : (
-                <TableSkeleton
+                <LoadingStateComponent
                   columnsCount={
                     visibleColumns.length +
                     (hasExpandable ? 1 : 0) +
@@ -860,7 +1328,7 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
               emptyComponent ? (
                 emptyComponent
               ) : (
-                <TableEmptyState
+                <EmptyStateComponent
                   title={emptyTitle}
                   description={emptyDescription}
                   colSpan={
@@ -901,12 +1369,20 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
                   expandedKeys={expandedKeys}
                   isRowExpandable={isRowExpandable}
                   onToggleExpandRow={toggleExpandRow}
-                  onCellEdit={onCellEdit}
+                  onCellEdit={onCellEdit ? handleCommitCellEdit : undefined}
+                  externalOptimisticEdits={editOptimisticEdits}
+                  highlightedCells={highlightedCells}
+                  keyboardNavigation={keyboardNavigation}
+                  renderItems={displayItems ?? undefined}
+                  groupConfig={groupConfig}
+                  onToggleGroup={toggleGroup}
+                  treeIndentSize={treeIndentSize}
+                  onToggleTreeNode={toggleTreeNode}
                 />
                 {showSummary !== false && (
-                  <TableFooter
+                  <FooterComponent
                     columns={visibleColumns}
-                    rows={isServerMode ? rows : allFilteredRows}
+                    rows={isServerMode ? rows : hasTreeData ? treeFlatVisibleRows : allFilteredRows}
                     hasExpandable={hasExpandable}
                     selectable={selectable}
                     hasActions={hasActions}
@@ -922,9 +1398,39 @@ export function AnyTableInner<TData = any>(props: AnyTableProps<TData>) {
         )}
       </div>
 
+      {/* Infinite Scroll Status / Fallback Load More Footer */}
+      {isInfiniteScroll && rows.length > 0 && (
+        <div
+          data-testid="infinite-scroll-footer"
+          className="w-full py-2.5 px-4 flex items-center justify-center gap-3 text-xs text-gray-500 dark:text-gray-400"
+        >
+          {isLoadingMore ? (
+            <span className="inline-flex items-center gap-2 font-semibold text-primary">
+              <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+              </svg>
+              <span>{resolvedMessages.loadingMore}</span>
+            </span>
+          ) : hasMore ? (
+            <button
+              type="button"
+              onClick={() => loadMore()}
+              className="px-4 py-1.5 rounded-xl border border-primary/30 bg-primary/10 text-primary font-bold hover:bg-primary hover:text-white transition cursor-pointer"
+            >
+              {resolvedMessages.loadMore}
+            </button>
+          ) : (
+            <span className="font-medium opacity-75">
+              {resolvedMessages.allRecordsLoaded} ({rows.length})
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Pagination Controls */}
       {isPaginationEnabled && (
-        <TablePagination
+        <PaginationComponent
           page={page}
           pageSize={pageSize}
           totalRecords={totalRecords}

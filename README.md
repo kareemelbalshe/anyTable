@@ -2116,6 +2116,93 @@ Display batch action buttons whenever rows are selected, plus automatic footer a
 />
 ```
 
+### 6. High-Impact UX Suite (Reordering, Auto-Fit Resizing, Multi-Sort & Mobile Cards)
+
+```tsx
+<AnyTable
+  data={orders}
+  reorderableColumns={{ storageKey: "orders_layout" }}
+  resizableColumns={{ storageKey: "orders_layout", autoFitOnDoubleClick: true }}
+  columnVisibility={{ storageKey: "orders_layout" }}
+  sorting={{ multi: true }}
+  responsiveMode={{ mode: "cards", breakpoint: 768 }}
+  columns={[
+    { key: "orderNumber", title: "Order #", reorderable: false, cardTitle: true },
+    { key: "status", title: "Status", sortable: true },
+    { key: "totalAmount", title: "Total", type: "currency", sortable: true },
+    { key: "notes", title: "Notes", hideInCard: true },
+  ]}
+/>
+```
+
+- **Column Reordering**: Drag & drop header cells to reorder columns (locks columns with `reorderable: false`) and auto-persist in `localStorage`.
+- **Persistent Resizing & Auto-Fit**: Drag handles save widths to `localStorage`; **double-click** any resize handle to auto-fit column width to its longest content.
+- **Multi-Column Sorting**: Plain click sorts by one column; **`Shift + Click`** adds secondary/tertiary sort columns with priority badges (`1`, `2`, ...) and passes `params.sorts` to server APIs.
+- **Responsive Mobile Card View**: Pass `responsiveMode="cards"` (or `{ mode: "cards", breakpoint: 768, renderCard }`) to automatically switch to stacked cards on narrow screens while preserving selection, sorting, filters, expandable rows, inline edits, actions, and summary totals.
+
+### 7. Enterprise & Dashboard Suite (Row Grouping, Saved Views, Infinite Scroll & Tree Data)
+
+```tsx
+<AnyTable
+  data={orders}
+  groupBy={{ key: "fulfillmentStatus", label: "Status", showCount: true, showSubtotals: true }}
+  savedViews={{
+    storageKey: "orders_views",
+    presets: [
+      {
+        id: "vip-paid",
+        name: "VIP Paid",
+        icon: "👑",
+        state: { filters: { paymentStatus: "Paid" }, sorts: [{ key: "totalAmount", order: "desc" }] },
+      },
+    ],
+  }}
+  columns={[
+    { key: "orderNumber", title: "Order #", summary: "count" },
+    { key: "totalAmount", title: "Total", type: "currency", currency: "EGP", summary: "sum" },
+  ]}
+/>
+```
+
+- **Row Grouping + Subtotals (`groupBy`)**: Single-pass O(N) grouping with collapsible headers, item counts, and automatic per-group subtotals (works with virtualization too).
+- **Saved Views / Presets (`savedViews`)**: Snapshot & switch between `search`, `filters`, `sorts`, `hiddenColumns`, `columnOrder`, `columnWidths`, and `groupBy` in one click, persisted in `localStorage`.
+- **Infinite Scroll + Cursor Pagination (`infiniteScroll` / `pagination={{ mode: "infinite" }}`)**: Automatically streams the next batch when approaching the bottom of the virtualized viewport, supporting both `cursor` (`nextCursor` / `hasNextPage`) and classic `page` / `limit` REST APIs with row deduplication.
+- **Hierarchical Tree Data (`treeData`)**: Render arbitrarily nested `children` rows with RTL-aware indentation, parent-preserving search/filter, recursive multi-column sorting, and optional async lazy loading (`onLoadChildren`).
+
+### 8. DX & Productivity Suite (Keyboard Navigation, Print & Excel `.xls`, Undo/Redo & Custom Slots)
+
+```tsx
+<AnyTable
+  data={orders}
+  selectable
+  keyboardNavigation={{ onCopyCell: ({ text }) => toast(`Copied: ${text}`) }}
+  undoRedo={{ maxHistory: 50, highlightDuration: 1600 }}
+  printable
+  exportable={{ csv: true, excel: true, json: true, print: true, fetchAllRows: true }}
+  onCellEdit={async ({ row, columnKey, newValue }) => {
+    await api.patch(`/orders/${row.id}`, { [columnKey]: newValue });
+    return true;
+  }}
+  slots={{
+    search: MyCustomSearchInput,
+    pagination: MyCustomPaginationBar,
+  }}
+/>
+```
+
+- **Keyboard Navigation & Copy (`keyboardNavigation`)**: Arrow keys (RTL-aware), `Home` / `End`, `Space` to select row, `Enter` to start inline edit, and `Ctrl/Cmd + C` to copy formatted cell value with visual feedback.
+- **Styled Excel `.xls` & Print View (`exportable.excel`, `exportable.print`, `printable`)**: Zero-dependency SpreadsheetML `.xls` export (bold headers, numeric types, RTL sheet direction) and clean `@media print` preview reports — both fully integrated with server `fetchAllRows`.
+- **Undo / Redo (`undoRedo`)**: Bounded edit history stack with `Ctrl/Cmd + Z` / `Ctrl/Cmd + Y` (and toolbar buttons), automatic symmetric `onCellEdit` API rollback/reapply, and temporary emerald cell highlight.
+- **Component Slots (`slots`)**: Replace `toolbar`, `search`, `savedViews`, `bulkBar`, `header`, `footer`, `pagination`, `emptyState`, `errorState`, or `loadingState` with your own UI components while keeping all AnyTable logic intact.
+
+---
+
+### 🤝 Frontend ↔ Backend API Contract Guide (دليل ربط الباك اند)
+
+To connect **all AnyTable features** (Search, Per-Column Filters with `>=`/`<=`, Multi-Column Sorting `sorts[]`, Cursor Infinite Scroll, Full Server Export/Print, Inline Edit + Undo/Redo, Bulk Actions, Saved Views, and Lazy Tree Data) smoothly with your backend, share the complete copy-pasteable contract guide (with **Express/Prisma, NestJS, Laravel, and ASP.NET Core** examples) with your backend team:
+
+👉 **[Read `BACKEND_API_GUIDE.md` →](./BACKEND_API_GUIDE.md)**
+
 ---
 
 ## 📄 License

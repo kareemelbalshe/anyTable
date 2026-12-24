@@ -50,6 +50,37 @@ export interface TableMessages {
   summaryCount: string;
   editCellHint: string;
   saving: string;
+  dragToReorder: string;
+  doubleClickToAutoFit: string;
+  multiSortHint: string;
+  sortByLabel: string;
+  resetLayout: string;
+  cardView: string;
+  tableView: string;
+  savedViews: string;
+  allRecordsView: string;
+  saveCurrentView: string;
+  viewNamePlaceholder: string;
+  save: string;
+  deleteView: string;
+  loadingMore: string;
+  loadMore: string;
+  allRecordsLoaded: string;
+  groupCountItems: string;
+  uncategorized: string;
+  expandGroup: string;
+  collapseGroup: string;
+  exportExcel: string;
+  print: string;
+  copied: string;
+  undo: string;
+  redo: string;
+  printedAt: string;
+  invalidValue: string;
+  updateRejected: string;
+  saveFailed: string;
+  sortAscending: string;
+  sortDescending: string;
 }
 
 export const enMessages: TableMessages = {
@@ -104,6 +135,37 @@ export const enMessages: TableMessages = {
   summaryCount: "Count",
   editCellHint: "Double-click to edit",
   saving: "Saving...",
+  dragToReorder: "Drag to reorder column",
+  doubleClickToAutoFit: "Drag to resize • Double-click to auto-fit",
+  multiSortHint: "Click to sort • Shift+Click for multi-sort",
+  sortByLabel: "Sort by",
+  resetLayout: "Reset Layout",
+  cardView: "Cards",
+  tableView: "Table",
+  savedViews: "Views",
+  allRecordsView: "All",
+  saveCurrentView: "Save View",
+  viewNamePlaceholder: "View name...",
+  save: "Save",
+  deleteView: "Delete view",
+  loadingMore: "Loading more...",
+  loadMore: "Load More",
+  allRecordsLoaded: "All records loaded",
+  groupCountItems: "items",
+  uncategorized: "Uncategorized",
+  expandGroup: "Expand group",
+  collapseGroup: "Collapse group",
+  exportExcel: "Export Excel (.xls)",
+  print: "Print",
+  copied: "Copied",
+  undo: "Undo",
+  redo: "Redo",
+  printedAt: "Printed on",
+  invalidValue: "Invalid value",
+  updateRejected: "Update rejected",
+  saveFailed: "Failed to save",
+  sortAscending: "Ascending",
+  sortDescending: "Descending",
 };
 
 export const arMessages: TableMessages = {
@@ -158,6 +220,37 @@ export const arMessages: TableMessages = {
   summaryCount: "العدد",
   editCellHint: "انقر مرتين للتعديل",
   saving: "جاري الحفظ...",
+  dragToReorder: "اسحب لإعادة ترتيب العمود",
+  doubleClickToAutoFit: "اسحب لتغيير العرض • نقر مزدوج للضبط التلقائي",
+  multiSortHint: "انقر للفرز • Shift+نقر للفرز المتعدد",
+  sortByLabel: "ترتيب حسب",
+  resetLayout: "إعادة تعيين التخطيط",
+  cardView: "بطاقات",
+  tableView: "جدول",
+  savedViews: "العروض",
+  allRecordsView: "الكل",
+  saveCurrentView: "حفظ العرض",
+  viewNamePlaceholder: "اسم العرض...",
+  save: "حفظ",
+  deleteView: "حذف العرض",
+  loadingMore: "جاري تحميل المزيد...",
+  loadMore: "تحميل المزيد",
+  allRecordsLoaded: "تم تحميل جميع السجلات",
+  groupCountItems: "عنصر",
+  uncategorized: "غير مصنف",
+  expandGroup: "فتح المجموعة",
+  collapseGroup: "طي المجموعة",
+  exportExcel: "تصدير Excel (.xls)",
+  print: "طباعة",
+  copied: "تم النسخ",
+  undo: "تراجع",
+  redo: "إعادة",
+  printedAt: "تاريخ الطباعة",
+  invalidValue: "قيمة غير صالحة",
+  updateRejected: "تم رفض التحديث",
+  saveFailed: "تعذر الحفظ",
+  sortAscending: "تصاعدي",
+  sortDescending: "تنازلي",
 };
 
 export function resolveMessages(

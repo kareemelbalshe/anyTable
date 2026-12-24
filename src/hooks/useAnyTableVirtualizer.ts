@@ -5,6 +5,8 @@ export interface UseAnyTableVirtualizerParams {
   config?: boolean | VirtualizedConfig;
   totalCount: number;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  onReachEnd?: () => void;
+  reachEndThreshold?: number;
 }
 
 export interface UseAnyTableVirtualizerReturn {
@@ -24,6 +26,8 @@ export function useAnyTableVirtualizer({
   config,
   totalCount,
   scrollContainerRef,
+  onReachEnd,
+  reachEndThreshold = 150,
 }: UseAnyTableVirtualizerParams): UseAnyTableVirtualizerReturn {
   const virtualConfig = useMemo<VirtualizedConfig>(() => {
     if (typeof config === "object" && config !== null) {
@@ -53,6 +57,10 @@ export function useAnyTableVirtualizer({
   );
 
   const rafIdRef = useRef<number | null>(null);
+  const onReachEndRef = useRef(onReachEnd);
+  onReachEndRef.current = onReachEnd;
+  const reachEndThresholdRef = useRef(reachEndThreshold);
+  reachEndThresholdRef.current = reachEndThreshold;
 
   // Measure container height and listen to passive scroll events with requestAnimationFrame
   useEffect(() => {
@@ -73,6 +81,13 @@ export function useAnyTableVirtualizer({
       rafIdRef.current = requestAnimationFrame(() => {
         if (el) {
           setScrollTop(el.scrollTop);
+          if (
+            onReachEndRef.current &&
+            el.scrollHeight > 0 &&
+            el.scrollHeight - (el.scrollTop + el.clientHeight) <= reachEndThresholdRef.current
+          ) {
+            onReachEndRef.current();
+          }
         }
       });
     };

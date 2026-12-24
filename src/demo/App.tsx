@@ -8,6 +8,7 @@ import { DeveloperGuide } from "./DeveloperGuide";
 
 // Modular Tab Views
 import { EnterpriseOrdersTab } from "./tabs/EnterpriseOrdersTab";
+import { EnterpriseSuiteTab } from "./tabs/EnterpriseSuiteTab";
 import { SaaSSubscriptionsTab } from "./tabs/SaaSSubscriptionsTab";
 import { HREmployeesTab } from "./tabs/HREmployeesTab";
 import { CloudDevOpsTab } from "./tabs/CloudDevOpsTab";
@@ -22,6 +23,7 @@ import { VirtualizationTab } from "./tabs/VirtualizationTab";
 
 export type DemoTab =
   | "enterprise"
+  | "enterprise_suite"
   | "virtualization"
   | "saas_billing"
   | "hr_employees"
@@ -42,7 +44,8 @@ interface TabItem {
 }
 
 const DEMO_TABS: TabItem[] = [
-  { id: "enterprise", label: "🏢 Enterprise Orders", badge: "Logistics" },
+  { id: "enterprise", label: "🏢 Enterprise Orders", badge: "Full Suite" },
+  { id: "enterprise_suite", label: "🌳 Tree, Infinite & Slots", badge: "v2.0" },
   { id: "virtualization", label: "⚡ 100k Virtualization", badge: "60 FPS" },
   { id: "saas_billing", label: "💳 SaaS Billing", badge: "Fintech" },
   { id: "hr_employees", label: "👥 HR & Team", badge: "Salaries" },
@@ -180,7 +183,7 @@ export function App() {
                   Creator & Maintainer
                 </span>
                 <span className="text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full">
-                  v1.2.0 Active
+                  v2.0.0 Active
                 </span>
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-300 mt-1 max-w-2xl leading-relaxed">
@@ -242,6 +245,7 @@ export function App() {
           <EnterpriseOrdersTab
             selectedPreset={selectedPreset}
             isDarkMode={isDarkMode}
+            isRtl={isRtl}
             onViewInvoice={(order) => setSelectedInvoiceOrder(order)}
             showToast={showToast}
           />
@@ -280,6 +284,15 @@ export function App() {
             selectedPreset={selectedPreset}
             isDarkMode={isDarkMode}
             showToast={showToast}
+          />
+        )}
+
+        {/* Tab: Tree Data & Cursor Infinite Scroll Suite */}
+        {activeTab === "enterprise_suite" && (
+          <EnterpriseSuiteTab
+            selectedPreset={selectedPreset}
+            isDarkMode={isDarkMode}
+            isRtl={isRtl}
           />
         )}
 

@@ -1,9 +1,13 @@
+import { SortItem } from "./column.types";
+
 export interface ApiFetcherParams {
   page: number;
   pageSize: number;
+  cursor?: string | number | null;
   search?: string;
   sortBy?: string;
   sortOrder?: "asc" | "desc";
+  sorts?: SortItem[];
   filters?: Record<string, any>;
   [key: string]: any;
 }
@@ -13,6 +17,8 @@ export interface PaginationMeta {
   page: number;
   pageSize: number;
   totalPages?: number;
+  nextCursor?: string | number | null;
+  prevCursor?: string | number | null;
   hasNextPage?: boolean;
   hasPrevPage?: boolean;
 }
@@ -48,14 +54,31 @@ export interface ApiResponsePaths {
    * Dot-notation path to extract total pages count.
    */
   totalPagesPath?: string;
+
+  /**
+   * Dot-notation path to extract next cursor token for cursor-based infinite pagination.
+   */
+  nextCursorPath?: string;
+
+  /**
+   * Dot-notation path to extract previous cursor token.
+   */
+  prevCursorPath?: string;
+
+  /**
+   * Dot-notation path to extract explicit hasNextPage / hasMore boolean flag.
+   */
+  hasNextPagePath?: string;
 }
 
 export interface ApiParamNames {
   pageParam?: string; // default: 'page'
   pageSizeParam?: string; // default: 'limit' or 'pageSize'
+  cursorParam?: string; // default: 'cursor'
   searchParam?: string; // default: 'search' or 'q'
   sortByParam?: string; // default: 'sortBy'
   sortOrderParam?: string; // default: 'sortOrder'
+  sortsParam?: string; // default: 'sorts'
   filtersParam?: string; // default: 'filters'
 }
 

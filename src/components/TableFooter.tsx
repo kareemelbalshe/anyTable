@@ -1,8 +1,8 @@
 import React from "react";
-import { ColumnDef, ColumnSummaryType } from "../types/column.types";
-import { getNestedValue } from "../adapters/objectUtils";
+import { ColumnDef } from "../types/column.types";
 import { useAnyTableTheme } from "../theme/themeContext";
 import { TableMessages, enMessages } from "../i18n";
+import { computeColumnSummaryValue } from "../adapters/summaryUtils";
 
 export interface TableFooterProps<TData = any> {
   columns: ColumnDef<TData>[];
@@ -14,39 +14,6 @@ export interface TableFooterProps<TData = any> {
   columnWidths?: Record<string, number>;
   dir?: "ltr" | "rtl" | "auto";
   messages?: TableMessages;
-}
-
-function formatComputedNumber(
-  num: number,
-  col: ColumnDef<any>,
-  decimals = 2
-): string {
-  if (col.type === "currency") {
-    const formatted = num.toLocaleString(undefined, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: decimals,
-    });
-    return `${formatted} ${col.currency || "EGP"}`;
-  }
-  return num.toLocaleString(undefined, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: decimals,
-  });
-}
-
-function getSummaryPrefix(type: ColumnSummaryType, messages: TableMessages): string {
-  switch (type) {
-    case "sum":
-      return messages.summarySum;
-    case "avg":
-      return messages.summaryAvg;
-    case "min":
-      return messages.summaryMin;
-    case "max":
-      return messages.summaryMax;
-    case "count":
-      return messages.summaryCount;
-  }
 }
 
 export function TableFooter<TData = any>({
@@ -100,61 +67,26 @@ export function TableFooter<TData = any>({
               : undefined,
           };
 
+          const computed = computeColumnSummaryValue(col, rows, messages);
           let content: React.ReactNode = null;
 
-          if (typeof col.summary === "function") {
-            const values = rows.map((row) => getNestedValue(row, col.key));
-            content = col.summary(values, rows);
-          } else if (col.summary) {
-            const values = rows.map((row) => getNestedValue(row, col.key));
-            const label = col.summaryLabel ?? getSummaryPrefix(col.summary, messages);
-
-            if (col.summary === "count") {
-              const count = values.filter(
-                (v) => v !== undefined && v !== null && v !== ""
-              ).length;
-              content = (
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
-                    {label}:
-                  </span>
-                  <span className="font-bold text-gray-900 dark:text-white">
-                    {count.toLocaleString()}
-                  </span>
-                </span>
-              );
+          if (computed) {
+            if (computed.kind === "custom") {
+              content = computed.node;
             } else {
-              const numericValues = values
-                .map((v) => (typeof v === "number" ? v : Number(v)))
-                .filter((n) => !isNaN(n) && isFinite(n));
-
-              let computed = 0;
-              if (numericValues.length > 0) {
-                switch (col.summary) {
-                  case "sum":
-                    computed = numericValues.reduce((acc, n) => acc + n, 0);
-                    break;
-                  case "avg":
-                    computed =
-                      numericValues.reduce((acc, n) => acc + n, 0) /
-                      numericValues.length;
-                    break;
-                  case "min":
-                    computed = Math.min(...numericValues);
-                    break;
-                  case "max":
-                    computed = Math.max(...numericValues);
-                    break;
-                }
-              }
-
               content = (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
-                    {label}:
+                    {computed.label}:
                   </span>
-                  <span className="font-bold text-primary">
-                    {formatComputedNumber(computed, col)}
+                  <span
+                    className={
+                      computed.isNumeric
+                        ? "font-bold text-primary"
+                        : "font-bold text-gray-900 dark:text-white"
+                    }
+                  >
+                    {computed.formatted}
                   </span>
                 </span>
               );
@@ -170,6 +102,7 @@ export function TableFooter<TData = any>({
           return (
             <td
               key={colKey}
+              data-col-key={colKey}
               style={cellStyle}
               className={`py-3 px-4 whitespace-nowrap ${alignClass} ${
                 isPinned

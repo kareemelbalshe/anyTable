@@ -1,6 +1,12 @@
 import React, { useImperativeHandle } from "react";
-import { TableInstance, TableState, ExportScope } from "../types/table.types";
-import { SortDirection } from "../types/column.types";
+import {
+  TableInstance,
+  TableState,
+  ExportScope,
+  ExportFormat,
+  TableSavedView,
+} from "../types/table.types";
+import { SortDirection, SortItem } from "../types/column.types";
 
 export interface UseAnyTableControllerParams<TData = any> {
   tableRef?: React.Ref<TableInstance<TData>>;
@@ -17,10 +23,14 @@ export interface UseAnyTableControllerParams<TData = any> {
   getState: () => TableState<TData>;
   scrollToIndex?: (index: number, align?: "start" | "center" | "end" | "auto") => void;
   exportData?: (
-    format?: "csv" | "json",
+    format?: ExportFormat,
     filename?: string,
     scope?: ExportScope
   ) => Promise<void>;
+  printData?: (scope?: ExportScope) => Promise<void>;
+  undoEdit?: () => Promise<boolean>;
+  redoEdit?: () => Promise<boolean>;
+  clearEditHistory?: () => void;
   isExporting?: boolean;
   setColumnFilter?: (key: string, value: any) => void;
   clearColumnFilters?: () => void;
@@ -30,6 +40,24 @@ export interface UseAnyTableControllerParams<TData = any> {
   toggleExpandRow?: (key: string | number) => void;
   expandAllRows?: () => void;
   collapseAllRows?: () => void;
+  setMultiSorting?: (sorts: SortItem[]) => void;
+  setColumnOrder?: (order: string[]) => void;
+  moveColumn?: (fromKey: string, toKey: string) => void;
+  resetColumnOrder?: () => void;
+  setColumnWidth?: (key: string, width: number) => void;
+  autoFitColumn?: (key: string) => void;
+  resetColumnWidths?: () => void;
+  setGroupBy?: (key: string | null) => void;
+  toggleGroup?: (groupKey: string) => void;
+  expandAllGroups?: () => void;
+  collapseAllGroups?: () => void;
+  applyView?: (viewId: string | null) => void;
+  saveCurrentView?: (name: string) => TableSavedView | null;
+  deleteView?: (viewId: string) => void;
+  loadMore?: () => Promise<void>;
+  toggleTreeNode?: (key: string | number) => void;
+  expandAllTreeRows?: () => void;
+  collapseAllTreeRows?: () => void;
 }
 
 export function useAnyTableController<TData = any>({
@@ -56,6 +84,28 @@ export function useAnyTableController<TData = any>({
   toggleExpandRow,
   expandAllRows,
   collapseAllRows,
+  setMultiSorting,
+  setColumnOrder,
+  moveColumn,
+  resetColumnOrder,
+  setColumnWidth,
+  autoFitColumn,
+  resetColumnWidths,
+  setGroupBy,
+  toggleGroup,
+  expandAllGroups,
+  collapseAllGroups,
+  applyView,
+  saveCurrentView,
+  deleteView,
+  loadMore,
+  toggleTreeNode,
+  expandAllTreeRows,
+  collapseAllTreeRows,
+  printData,
+  undoEdit,
+  redoEdit,
+  clearEditHistory,
 }: UseAnyTableControllerParams<TData>) {
   useImperativeHandle(
     tableRef,
@@ -81,6 +131,10 @@ export function useAnyTableController<TData = any>({
       getState,
       scrollToIndex,
       exportData,
+      printData,
+      undoEdit,
+      redoEdit,
+      clearEditHistory,
       isExporting,
       setColumnFilter,
       clearColumnFilters,
@@ -90,6 +144,24 @@ export function useAnyTableController<TData = any>({
       toggleExpandRow,
       expandAllRows,
       collapseAllRows,
+      setMultiSorting,
+      setColumnOrder,
+      moveColumn,
+      resetColumnOrder,
+      setColumnWidth,
+      autoFitColumn,
+      resetColumnWidths,
+      setGroupBy,
+      toggleGroup,
+      expandAllGroups,
+      collapseAllGroups,
+      applyView,
+      saveCurrentView,
+      deleteView,
+      loadMore,
+      toggleTreeNode,
+      expandAllTreeRows,
+      collapseAllTreeRows,
     }),
     [
       refresh,
@@ -105,6 +177,10 @@ export function useAnyTableController<TData = any>({
       getState,
       scrollToIndex,
       exportData,
+      printData,
+      undoEdit,
+      redoEdit,
+      clearEditHistory,
       isExporting,
       setColumnFilter,
       clearColumnFilters,
@@ -114,6 +190,24 @@ export function useAnyTableController<TData = any>({
       toggleExpandRow,
       expandAllRows,
       collapseAllRows,
+      setMultiSorting,
+      setColumnOrder,
+      moveColumn,
+      resetColumnOrder,
+      setColumnWidth,
+      autoFitColumn,
+      resetColumnWidths,
+      setGroupBy,
+      toggleGroup,
+      expandAllGroups,
+      collapseAllGroups,
+      applyView,
+      saveCurrentView,
+      deleteView,
+      loadMore,
+      toggleTreeNode,
+      expandAllTreeRows,
+      collapseAllTreeRows,
     ]
   );
 }

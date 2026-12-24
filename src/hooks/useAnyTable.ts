@@ -6,9 +6,16 @@ import {
   PaginationConfig,
   ExportConfig,
   ExportScope,
+  ExportFormat,
   ExportContext,
   ColumnVisibilityConfig,
   ColumnFiltersConfig,
+  ColumnReorderingConfig,
+  ColumnResizingConfig,
+  GroupByConfig,
+  SavedViewsConfig,
+  InfiniteScrollConfig,
+  TreeDataConfig,
   ExpandableConfig,
 } from "../types/table.types";
 import { ColumnDef } from "../types/column.types";
@@ -22,8 +29,13 @@ import { useAnyTableData } from "./useAnyTableData";
 import { useAnyTableSelection } from "./useAnyTableSelection";
 import { useAnyTableColumnVisibility } from "./useAnyTableColumnVisibility";
 import { useAnyTableColumnFilters } from "./useAnyTableColumnFilters";
+import { useAnyTableColumnOrder } from "./useAnyTableColumnOrder";
+import { useAnyTableColumnResizing } from "./useAnyTableColumnResizing";
+import { useAnyTableGrouping } from "./useAnyTableGrouping";
+import { useAnyTableSavedViews } from "./useAnyTableSavedViews";
+import { useAnyTableTree } from "./useAnyTableTree";
 import { useAnyTableExpand } from "./useAnyTableExpand";
-import { exportToCsv, exportToJson } from "../export/exportEngine";
+import { exportToCsv, exportToExcel, exportToJson, printTableData } from "../export/exportEngine";
 import { getNestedValue } from "../adapters/objectUtils";
 
 export interface UseAnyTableOptions<TData = any> {
@@ -40,6 +52,12 @@ export interface UseAnyTableOptions<TData = any> {
   exportable?: boolean | ExportConfig<TData>;
   columnVisibility?: boolean | ColumnVisibilityConfig;
   columnFilters?: boolean | ColumnFiltersConfig;
+  reorderableColumns?: boolean | ColumnReorderingConfig;
+  resizableColumns?: boolean | ColumnResizingConfig;
+  groupBy?: ((keyof TData & string) | string) | GroupByConfig<TData> | null;
+  savedViews?: boolean | SavedViewsConfig;
+  infiniteScroll?: boolean | InfiniteScrollConfig;
+  treeData?: boolean | TreeDataConfig<TData>;
   expandable?: ExpandableConfig<TData>;
 }
 
@@ -58,6 +76,12 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     exportable,
     columnVisibility: columnVisibilityConfig,
     columnFilters: columnFiltersConfig,
+    reorderableColumns: reorderableColumnsConfig,
+    resizableColumns: resizableColumnsConfig,
+    groupBy: groupByConfig,
+    savedViews: savedViewsConfig,
+    infiniteScroll: infiniteScrollConfig,
+    treeData: treeDataConfig,
     expandable: expandableConfig,
   } = options;
 
@@ -70,8 +94,19 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     });
   }, [directData, rawColumns, autoColumns]);
 
-  const columnVisibility = useAnyTableColumnVisibility<TData>({
+  const sharedStorageKey =
+    typeof columnVisibilityConfig === "object" && columnVisibilityConfig !== null
+      ? columnVisibilityConfig.storageKey
+      : undefined;
+
+  const columnOrder = useAnyTableColumnOrder<TData>({
     columns: resolvedColumns,
+    config: reorderableColumnsConfig,
+    fallbackStorageKey: sharedStorageKey,
+  });
+
+  const columnVisibility = useAnyTableColumnVisibility<TData>({
+    columns: columnOrder.orderedColumns,
     config: columnVisibilityConfig,
   });
 
@@ -109,10 +144,13 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
   // 4. Sorting Hook
   const {
     enabled: isSortingEnabled,
+    multiEnabled: isMultiSortEnabled,
     sortBy,
     sortOrder,
+    sorts,
     toggleSort,
     setSorting,
+    setMultiSorting,
     resetSorting,
   } = useAnyTableSorting({ config: sorting });
 
@@ -136,12 +174,39 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     return Boolean(pagination);
   }, [pagination]);
 
+  const isInfiniteScroll = useMemo(() => {
+    if (typeof infiniteScrollConfig === "object" && infiniteScrollConfig !== null) {
+      return infiniteScrollConfig.enabled !== false;
+    }
+    if (infiniteScrollConfig === true) return true;
+    return typeof pagination === "object" && pagination !== null && pagination.mode === "infinite";
+  }, [infiniteScrollConfig, pagination]);
+
+  const infinitePageSize =
+    typeof infiniteScrollConfig === "object" && infiniteScrollConfig !== null
+      ? infiniteScrollConfig.pageSize
+      : undefined;
+
+  const isTreeDataEnabled =
+    typeof treeDataConfig === "object" && treeDataConfig !== null
+      ? treeDataConfig.enabled !== false
+      : Boolean(treeDataConfig);
+
+  const treeChildrenKey =
+    typeof treeDataConfig === "object" && treeDataConfig !== null && treeDataConfig.childrenKey
+      ? String(treeDataConfig.childrenKey)
+      : "children";
+
   // 6. Data Orchestration
   const {
     rows,
     allFilteredRows,
     totalRecords,
     loading,
+    isLoadingMore,
+    hasMore,
+    nextCursor,
+    loadMore,
     error,
     refresh,
     isServerMode,
@@ -153,10 +218,43 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     columnFilters: columnFilters.debouncedActiveFilters,
     sortBy,
     sortOrder,
+    sorts,
     page: activePage,
     pageSize: activePageSize,
-    paginationEnabled,
+    paginationEnabled: isInfiniteScroll ? false : paginationEnabled,
     manualLoading,
+    infiniteScroll: isInfiniteScroll,
+    infinitePageSize,
+    rowKeyResolver,
+    onLoadMoreSuccess:
+      typeof infiniteScrollConfig === "object" && infiniteScrollConfig !== null
+        ? infiniteScrollConfig.onLoadMore
+        : undefined,
+    treeDataEnabled: isTreeDataEnabled,
+    treeChildrenKey,
+  });
+
+  const tree = useAnyTableTree<TData>({
+    config: treeDataConfig,
+    rows,
+    rowKeyResolver,
+  });
+
+  const grouping = useAnyTableGrouping<TData>({
+    groupBy: groupByConfig,
+    rows: tree.enabled ? tree.flatVisibleRows : rows,
+  });
+
+  const savedViews = useAnyTableSavedViews({
+    config: savedViewsConfig,
+    fallbackStorageKey: sharedStorageKey,
+  });
+
+  const columnResizing = useAnyTableColumnResizing<TData>({
+    columns: columnOrder.orderedColumns,
+    rows,
+    config: resizableColumnsConfig,
+    fallbackStorageKey: sharedStorageKey,
   });
 
   const expandable = useAnyTableExpand<TData>({
@@ -204,13 +302,23 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
 
   const exportData = useCallback(
     async (
-      format: "csv" | "json" = "csv",
+      format: ExportFormat = "csv",
       filename?: string,
       scopeOverride?: ExportScope
     ): Promise<void> => {
       const exportConfig = typeof exportable === "object" ? exportable : {};
       const defaultFilename =
         exportConfig.filename || filename || "table-export";
+
+      const runExport = (targetRows: TData[], fname: string) => {
+        if (format === "json") {
+          exportToJson(targetRows, fname);
+        } else if (format === "excel") {
+          exportToExcel(targetRows, columnVisibility.visibleColumns, fname);
+        } else {
+          exportToCsv(targetRows, columnVisibility.visibleColumns, fname);
+        }
+      };
 
       // Determine effective scope
       let effectiveScope: ExportScope = scopeOverride || exportConfig.scope || "auto";
@@ -235,6 +343,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             search: searchQuery,
             sortBy,
             sortOrder,
+            sorts,
             filters: columnFilters.debouncedActiveFilters,
             params: api?.params,
             currentPageRows: rows,
@@ -244,11 +353,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             columns: columnVisibility.visibleColumns,
             defaultExport: (customRows, customName) => {
               const fname = customName || defaultFilename;
-              if (format === "json") {
-                exportToJson(customRows, fname);
-              } else {
-                exportToCsv(customRows, columnVisibility.visibleColumns, fname);
-              }
+              runExport(customRows, fname);
             },
           };
           await exportConfig.onExport(format, exportContext);
@@ -260,20 +365,12 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
 
       // Handle based on scope
       if (effectiveScope === "selected" && selectedRows.length > 0) {
-        if (format === "json") {
-          exportToJson(selectedRows, defaultFilename);
-        } else {
-          exportToCsv(selectedRows, resolvedColumns, defaultFilename);
-        }
+        runExport(selectedRows, defaultFilename);
         return;
       }
 
       if (effectiveScope === "current-page") {
-        if (format === "json") {
-          exportToJson(rows, defaultFilename);
-        } else {
-          exportToCsv(rows, resolvedColumns, defaultFilename);
-        }
+        runExport(rows, defaultFilename);
         return;
       }
 
@@ -281,11 +378,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       if (!isServerMode) {
         const targetRows =
           allFilteredRows && allFilteredRows.length > 0 ? allFilteredRows : rows;
-        if (format === "json") {
-          exportToJson(targetRows, defaultFilename);
-        } else {
-          exportToCsv(targetRows, resolvedColumns, defaultFilename);
-        }
+        runExport(targetRows, defaultFilename);
         return;
       }
 
@@ -301,6 +394,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             const searchKey = paramNames.searchParam || "q";
             const sortByKey = paramNames.sortByParam || "sortBy";
             const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+            const sortsKey = paramNames.sortsParam || "sorts";
             const filtersKey = paramNames.filtersParam || "filters";
             const hasFilters = Object.keys(columnFilters.debouncedActiveFilters).length > 0;
 
@@ -312,6 +406,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
               ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
               ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
               ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+              ...(sorts.length > 0 ? { [sortsKey]: sorts, sorts } : {}),
               ...(hasFilters ? { [filtersKey]: columnFilters.debouncedActiveFilters, filters: columnFilters.debouncedActiveFilters } : {}),
               ...(api?.params || {}),
               all: true,
@@ -324,6 +419,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             const searchKey = paramNames.searchParam || "q";
             const sortByKey = paramNames.sortByParam || "sortBy";
             const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
+            const sortsKey = paramNames.sortsParam || "sorts";
             const filtersKey = paramNames.filtersParam || "filters";
             const hasFilters = Object.keys(columnFilters.debouncedActiveFilters).length > 0;
 
@@ -335,6 +431,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
               ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
               ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
               ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+              ...(sorts.length > 0 ? { [sortsKey]: sorts, sorts } : {}),
               ...(hasFilters ? { [filtersKey]: columnFilters.debouncedActiveFilters, filters: columnFilters.debouncedActiveFilters } : {}),
               ...(api.params || {}),
               all: true,
@@ -344,11 +441,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
             rowsToExport = normalized.data;
           }
 
-          if (format === "json") {
-            exportToJson(rowsToExport, defaultFilename);
-          } else {
-            exportToCsv(rowsToExport, resolvedColumns, defaultFilename);
-          }
+          runExport(rowsToExport, defaultFilename);
         } finally {
           setIsExporting(false);
         }
@@ -359,11 +452,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       console.warn(
         "AnyTable: Exporting current page only. For server-side pagination, configure 'exportable.fetchAllRows' or 'exportable.onExport' to fetch all filtered records."
       );
-      if (format === "json") {
-        exportToJson(rows, defaultFilename);
-      } else {
-        exportToCsv(rows, resolvedColumns, defaultFilename);
-      }
+      runExport(rows, defaultFilename);
     },
     [
       exportable,
@@ -371,6 +460,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       searchQuery,
       sortBy,
       sortOrder,
+      sorts,
       columnFilters.debouncedActiveFilters,
       columnVisibility.visibleColumns,
       api,
@@ -413,10 +503,13 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     },
     sorting: {
       enabled: isSortingEnabled,
+      multiEnabled: isMultiSortEnabled,
       sortBy,
       sortOrder,
+      sorts,
       toggleSort,
       setSorting,
+      setMultiSorting,
       resetSorting,
     },
     pagination: {
@@ -441,7 +534,25 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     },
     columnVisibility,
     columnFilters,
+    columnOrder,
+    columnResizing,
+    grouping,
+    savedViews,
+    tree,
+    infiniteScroll: {
+      enabled: isInfiniteScroll,
+      hasMore,
+      isLoadingMore,
+      nextCursor,
+      loadMore,
+    },
     expandable,
     exportData,
+    printData: (title?: string) =>
+      printTableData(
+        isServerMode ? rows : allFilteredRows,
+        columnVisibility.visibleColumns,
+        { title }
+      ),
   };
 }

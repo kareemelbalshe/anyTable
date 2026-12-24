@@ -5,7 +5,7 @@ interface DeveloperGuideProps {
 }
 
 export const DeveloperGuide: React.FC<DeveloperGuideProps> = ({ onCopySnippet }) => {
-  const [activeSubTab, setActiveSubTab] = useState<"quickstart" | "protips" | "templates" | "api_tiers">("quickstart");
+  const [activeSubTab, setActiveSubTab] = useState<"quickstart" | "protips" | "templates" | "api_tiers" | "backend_contract">("quickstart");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleCopy = (id: string, code: string, title: string) => {
@@ -37,7 +37,7 @@ export const DeveloperGuide: React.FC<DeveloperGuideProps> = ({ onCopySnippet })
           <div className="w-full lg:w-auto bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-gray-200 dark:border-gray-800 p-4 rounded-2xl shadow-lg flex flex-col gap-2">
             <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
               <span>Quick Install</span>
-              <span className="text-emerald-500 font-mono">v1.0.1</span>
+              <span className="text-emerald-500 font-mono">v2.0.0</span>
             </div>
             <div className="flex items-center gap-2 bg-gray-100 dark:bg-slate-950 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-800">
               <code className="text-xs font-mono text-primary font-bold selection:bg-primary selection:text-white">
@@ -59,6 +59,7 @@ export const DeveloperGuide: React.FC<DeveloperGuideProps> = ({ onCopySnippet })
           {[
             { id: "quickstart", label: "⚡ Quick Start (3 Lines of Code)", icon: "⚡" },
             { id: "api_tiers", label: "🌐 3-Tier API Architecture", icon: "🌐" },
+            { id: "backend_contract", label: "🤝 Backend API Contract", icon: "🤝" },
             { id: "protips", label: "💡 7 Golden Pro Tips", icon: "💡" },
             { id: "templates", label: "📋 Production Code Templates", icon: "📋" },
           ].map((tab) => (
@@ -545,6 +546,81 @@ export function CustomerDirectory() {
   );
 }`}
             </pre>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================
+          SUBTAB 5: BACKEND API CONTRACT (SHARE WITH BACKEND TEAM)
+          ======================================================== */}
+      {activeSubTab === "backend_contract" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 any-table-fade-in">
+          <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-sm flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black text-lg text-gray-900 dark:text-white">
+                  🤝 Standard Response Contract
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Copy & send this JSON shape to your backend engineer.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopy(
+                    "backend-json",
+                    `{\n  "data": [{ "id": "1", "orderNumber": "ORD-101", "totalAmount": 68500, "status": "Paid" }],\n  "meta": {\n    "total": 1240,\n    "page": 1,\n    "pageSize": 25,\n    "totalPages": 50,\n    "nextCursor": "cur_25",\n    "hasNextPage": true\n  }\n}`,
+                    "Backend JSON Contract"
+                  )
+                }
+                className="px-3 py-1.5 rounded-xl bg-primary/10 text-primary text-xs font-bold hover:bg-primary hover:text-white transition cursor-pointer"
+              >
+                {copiedId === "backend-json" ? "✓ Copied" : "📋 Copy JSON"}
+              </button>
+            </div>
+            <pre className="bg-slate-950 text-emerald-300 text-xs font-mono p-4 rounded-2xl overflow-x-auto leading-relaxed">
+{`{
+  "data": [
+    { "id": "1", "orderNumber": "ORD-101", "totalAmount": 68500, "status": "Paid" }
+  ],
+  "meta": {
+    "total": 1240,
+    "page": 1,
+    "pageSize": 25,
+    "totalPages": 50,
+    "nextCursor": "cur_25",
+    "hasNextPage": true
+  }
+}`}
+            </pre>
+            <div className="text-xs text-gray-600 dark:text-gray-300 space-y-1.5">
+              <p className="font-bold text-gray-900 dark:text-white">Query Params Sent Automatically:</p>
+              <ul className="list-disc ps-5 space-y-1">
+                <li><code>page</code>, <code>limit</code>, <code>cursor</code> (pagination & infinite scroll)</li>
+                <li><code>q</code> / <code>search</code> (debounced global search)</li>
+                <li><code>sorts</code> (<code>[{"{key, order}"}]</code> for multi-column sorting) + <code>sortBy</code>/<code>sortOrder</code></li>
+                <li><code>filters</code> (supports <code>&gt;=</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&lt;</code>, <code>=</code> operators)</li>
+                <li><code>all=true</code> (when exporting CSV/Excel/JSON or Printing all rows)</li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 shadow-sm flex flex-col gap-4">
+            <h3 className="font-black text-lg text-gray-900 dark:text-white">
+              ✅ Checklist to Share with Backend Team
+            </h3>
+            <ul className="text-xs text-gray-700 dark:text-gray-300 space-y-2.5 leading-relaxed">
+              <li>• Return <code>{`{ data, meta }`}</code> with <code>total</code>, <code>page</code>, <code>pageSize</code>, and <code>nextCursor</code>/<code>hasNextPage</code> for cursor pagination.</li>
+              <li>• Whitelist allowed columns in <code>sorts[]</code> &amp; <code>filters{}</code> before building SQL/Prisma queries.</li>
+              <li>• Support <code>all=true</code> (or provide a streaming export endpoint for <code>exportable.onExport</code>).</li>
+              <li>• Expose <code>PATCH /resource/:id</code> for <code>onCellEdit</code> (Undo &amp; Redo reuse the exact same endpoint!).</li>
+              <li>• Expose <code>POST /resource/bulk</code> accepting <code>{`{ ids, action }`}</code> for <code>bulkActions</code>.</li>
+              <li>• For legacy APIs that cannot change, map params &amp; response via <code>api.paramNames</code>, <code>api.response</code>, or <code>api.transformResponse</code>.</li>
+            </ul>
+            <div className="mt-auto p-3.5 rounded-2xl bg-primary/10 border border-primary/20 text-xs text-primary font-semibold">
+              📘 Full Express/Prisma, NestJS, Laravel &amp; ASP.NET Core examples are included in <code>BACKEND_API_GUIDE.md</code> at the root of the repository.
+            </div>
           </div>
         </div>
       )}

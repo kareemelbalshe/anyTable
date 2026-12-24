@@ -4,4 +4,7 @@ export * from "./apiAdapter";
 export * from "./searchAdapter";
 export * from "./sortAdapter";
 export * from "./columnFilterAdapter";
+export * from "./summaryUtils";
+export * from "./groupingAdapter";
+export * from "./treeAdapter";
 export * from "./legacyActionsAdapter";

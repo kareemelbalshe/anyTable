@@ -68,6 +68,49 @@ const TOTAL_PAGES_CANDIDATE_PATHS = [
   "pagination.lastPage",
 ];
 
+/**
+ * Common keys for next cursor token
+ */
+const NEXT_CURSOR_CANDIDATE_PATHS = [
+  "nextCursor",
+  "next_cursor",
+  "cursor",
+  "meta.nextCursor",
+  "meta.next_cursor",
+  "pagination.nextCursor",
+  "pagination.next_cursor",
+  "pageInfo.endCursor",
+  "pageInfo.nextCursor",
+];
+
+/**
+ * Common keys for previous cursor token
+ */
+const PREV_CURSOR_CANDIDATE_PATHS = [
+  "prevCursor",
+  "prev_cursor",
+  "meta.prevCursor",
+  "meta.prev_cursor",
+  "pagination.prevCursor",
+  "pagination.prev_cursor",
+  "pageInfo.startCursor",
+];
+
+/**
+ * Common keys for explicit hasNextPage / hasMore flag
+ */
+const HAS_NEXT_PAGE_CANDIDATE_PATHS = [
+  "hasNextPage",
+  "hasMore",
+  "has_more",
+  "meta.hasNextPage",
+  "meta.hasMore",
+  "meta.has_more",
+  "pagination.hasNextPage",
+  "pagination.hasMore",
+  "pageInfo.hasNextPage",
+];
+
 export function extractPaginationMeta(
   rawResponse: any,
   paths?: ApiResponsePaths,
@@ -187,12 +230,72 @@ export function extractPaginationMeta(
     totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
   }
 
+  // 5. Resolve Cursors
+  let nextCursor: string | number | null | undefined = undefined;
+  let hasNextCursorField = false;
+  if (paths?.nextCursorPath) {
+    const val = getNestedValue(rawResponse, paths.nextCursorPath);
+    if (val !== undefined) {
+      nextCursor = val === "" ? null : val;
+      hasNextCursorField = true;
+    }
+  }
+  if (!hasNextCursorField) {
+    for (const key of NEXT_CURSOR_CANDIDATE_PATHS) {
+      const val = getNestedValue(rawResponse, key);
+      if (val !== undefined) {
+        nextCursor = val === "" ? null : val;
+        hasNextCursorField = true;
+        break;
+      }
+    }
+  }
+
+  let prevCursor: string | number | null | undefined = undefined;
+  if (paths?.prevCursorPath) {
+    const val = getNestedValue(rawResponse, paths.prevCursorPath);
+    if (val !== undefined) prevCursor = val === "" ? null : val;
+  } else {
+    for (const key of PREV_CURSOR_CANDIDATE_PATHS) {
+      const val = getNestedValue(rawResponse, key);
+      if (val !== undefined) {
+        prevCursor = val === "" ? null : val;
+        break;
+      }
+    }
+  }
+
+  // 6. Resolve explicit hasNextPage / hasMore
+  let explicitHasNextPage: boolean | undefined = undefined;
+  if (paths?.hasNextPagePath) {
+    const val = getNestedValue(rawResponse, paths.hasNextPagePath);
+    if (typeof val === "boolean") explicitHasNextPage = val;
+  }
+  if (explicitHasNextPage === undefined) {
+    for (const key of HAS_NEXT_PAGE_CANDIDATE_PATHS) {
+      const val = getNestedValue(rawResponse, key);
+      if (typeof val === "boolean") {
+        explicitHasNextPage = val;
+        break;
+      }
+    }
+  }
+
+  const hasNextPage =
+    explicitHasNextPage !== undefined
+      ? explicitHasNextPage
+      : hasNextCursorField
+      ? nextCursor !== null && nextCursor !== undefined && nextCursor !== ""
+      : page < totalPages;
+
   return {
     total,
     page,
     pageSize,
     totalPages,
-    hasNextPage: page < totalPages,
+    ...(hasNextCursorField ? { nextCursor } : {}),
+    ...(prevCursor !== undefined ? { prevCursor } : {}),
+    hasNextPage,
     hasPrevPage: page > 1,
   };
 }

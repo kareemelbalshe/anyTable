@@ -14,6 +14,8 @@ export { TableErrorState } from "./components/TableErrorState";
 export { ConfirmModal } from "./components/TableConfirmDialog";
 export { TableBulkBar } from "./components/TableBulkBar";
 export { TableFooter } from "./components/TableFooter";
+export { TableCardList } from "./components/TableCardList";
+export { TableSavedViewsBar } from "./components/TableSavedViewsBar";
 
 // Types
 export * from "./types";

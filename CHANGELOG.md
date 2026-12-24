@@ -4,6 +4,37 @@ All notable changes to **AnyTable** (`@kareemelbalshe/any-table`) are documented
 
 ---
 
+## [2.0.0] - 2026-12-24
+
+> **Major Release — Complete Zero-Dependency Enterprise Data Grid Platform**  
+> All features below run with **0 runtime dependencies**, full TypeScript generics, universal React 16.8–19+ compatibility, and **100% Arabic/English i18n parity**.
+
+### ✨ Group 1 — High-Impact UX Suite
+- ↕️ **Column Reordering (`reorderableColumns`)**: Native HTML5 Drag & Drop column header reordering with `localStorage` persistence alongside `columnVisibility` and per-column `reorderable: false` locks.
+- ↔️ **Persistent Column Resizing & Double-Click Auto-Fit (`resizableColumns`)**: Save adjusted column widths in `localStorage` via `storageKey`, and double-click any resize divider to auto-fit width to the longest rendered value.
+- 🔀 **Multi-Column Sorting (`sorting={{ multi: true }}`)**: Sort by multiple columns using `Shift + Click` with priority badges (`1`, `2`, ...), passing structured `sorts[]` to Server Mode APIs while staying backward-compatible with `sortBy` / `sortOrder`.
+- 📱 **Responsive Mobile Card View (`responsiveMode="cards"`)**: Automatically transforms table rows into sleek mobile cards on small viewports (with `alwaysCards` toggle and inline edit/filter/sort support).
+
+### 🏢 Group 2 — Enterprise & Dashboard Suite
+- 📊 **Row Grouping & Subtotals (`groupBy`)**: Collapsible row groups showing item counts and per-group subtotals (`sum`, `avg`, `min`, `max`, `count`).
+- 🔖 **Saved Views / Presets (`savedViews`)**: Save and switch between named presets capturing visible columns, column order, active filters, sorting, and grouping with `localStorage` persistence and atomic server re-fetching.
+- ♾️ **Infinite Scroll & Cursor Pagination (`infiniteScroll`)**: Integrates `useAnyTableVirtualizer` with `api.fetcher` to seamlessly stream pages on scroll, supporting both cursor-based (`nextCursor` / `hasNextPage`) and page/limit pagination.
+- 🌳 **Hierarchical Tree Data (`treeData`)**: Nested parent/child rows with expand/collapse chevrons, parent-preserving search, recursive sorting, lazy loading (`onLoadChildren`), and imperative `expandAllTreeRows` / `collapseAllTreeRows`.
+
+### 🛠️ Group 3 — DX, Productivity & Backend Contract
+- ⌨️ **Keyboard Navigation & Copy Cell (`keyboardNavigation`)**: Full LTR/RTL-aware arrow key cell focus, `Ctrl+C` instant cell copy with localized feedback badge, `Space` row selection, and `Enter` inline edit activation.
+- 🖨️ **Formatted Print View & Styled Excel `.xls` (`exportable.excel`, `exportable.print`, `printable`)**: Zero-dependency SpreadsheetML `.xls` export (with RTL worksheet support and typed numbers) and clean print previews showing only visible columns and filtered data, including Server Mode `fetchAllRows`.
+- ↩️ **Inline Cell Edit Undo / Redo (`undoRedo`)**: Edit history stack with `Ctrl+Z` / `Ctrl+Y` (and toolbar buttons), symmetric API rollback callbacks, and emerald flash highlight on recently modified cells.
+- 🧩 **Full Internal Component Slots (`slots`)**: Override `search`, `pagination`, `emptyState`, `header`, `toolbar`, `footer`, and more with custom React components while retaining 100% of AnyTable state and logic.
+- 🔌 **Manual Fetch Control (`api.immediate: false`)**: Defer initial Server Mode requests until explicitly triggered by a Saved View, filter, or `refresh()`.
+- 📖 **Backend API Integration Guide ([BACKEND_API_GUIDE.md](./BACKEND_API_GUIDE.md))**: Transparent contract documenting request/response payloads for filtering, multi-sort, cursor pagination, tree lazy-loading, export, and inline edit endpoints — now shipped in the npm tarball.
+
+### 🌍 i18n, Live Demo & Quality
+- **100% Arabic/English i18n Parity**: Added missing translations for inline edit validation/errors (`invalidValue`, `updateRejected`, `saveFailed`) and card sort labels (`sortAscending`, `sortDescending`), backed by automated key-parity tests.
+- **Upgraded Live Demo**: Updated version badges, wired live RTL/Arabic switching across `EnterpriseOrdersTab` and `EnterpriseSuiteTab`, added a v2.0.0 feature hint strip, and added a **Custom Slots Override** showcase section.
+
+---
+
 ## [1.4.1] - 2026-12-24
 
 ### 🐛 TypeScript `node16` / `nodenext` Resolution Fix ([#1](https://github.com/kareemelbalshe/anyTable/issues/1))

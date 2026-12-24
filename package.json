@@ -1,7 +1,7 @@
 {
   "name": "@kareemelbalshe/any-table",
-  "version": "1.4.1",
-  "description": "Zero-config, zero-dependency smart data table for React (16.8+ to 19+) with 100k+ DOM virtualization, 3-tier REST API auto-detection, per-column filters, column visibility persistence, expandable rows, inline cell editing, bulk actions, summary footer, CSV/Excel export, and first-class RTL & Arabic.",
+  "version": "2.0.0",
+  "description": "Zero-config, zero-dependency smart data table for React (16.8+ to 19+) with 100k+ DOM virtualization, 3-tier REST API auto-detection, row grouping, saved views, infinite scroll/cursor pagination, tree data, keyboard navigation, styled Excel (.xls) & print view, undo/redo inline editing, custom slots, column reordering, multi-sort, responsive mobile cards, and first-class RTL & Arabic.",
   "keywords": [
     "react",
     "table",
@@ -30,6 +30,18 @@
     "zero-dependency",
     "csv-export",
     "excel-export",
+    "print-table",
+    "row-grouping",
+    "saved-views",
+    "infinite-scroll",
+    "cursor-pagination",
+    "tree-data",
+    "keyboard-navigation",
+    "undo-redo",
+    "column-reordering",
+    "multi-sort",
+    "responsive-cards",
+    "slots",
     "rtl",
     "arabic",
     "headless",
@@ -61,6 +73,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
+    "BACKEND_API_GUIDE.md",
     "LICENSE"
   ],
   "publishConfig": {
