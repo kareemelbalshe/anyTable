@@ -1,6 +1,6 @@
 {
   "name": "@kareemelbalshe/any-table",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Zero-config, zero-dependency smart data table for React (16.8+ to 19+) with 100k+ DOM virtualization, 3-tier REST API auto-detection, per-column filters, column visibility persistence, expandable rows, inline cell editing, bulk actions, summary footer, CSV/Excel export, and first-class RTL & Arabic.",
   "keywords": [
     "react",
@@ -44,10 +44,14 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "default": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./style.css": "./dist/style.css",
     "./dist/style.css": "./dist/style.css",

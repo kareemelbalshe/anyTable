@@ -4,6 +4,16 @@ All notable changes to **AnyTable** (`@kareemelbalshe/any-table`) are documented
 
 ---
 
+## [1.4.1] - 2026-12-24
+
+### 🐛 TypeScript `node16` / `nodenext` Resolution Fix ([#1](https://github.com/kareemelbalshe/anyTable/issues/1))
+- **Explicit `.js` / `/index.js` extensions in emitted `.d.ts` files**:
+  - Updated `vite.config.ts` (`vite-plugin-dts` `afterBuild` hook) to rewrite all extensionless relative imports and directory barrel re-exports in `dist/**/*.d.ts` to explicit `.js` and `/index.js` specifiers.
+- **Dual ESM & CJS `types` conditions in `package.json`**:
+  - Emits `dist/index.d.cts` alongside `dist/index.d.ts` and configures `"exports"."."` with separate `"import".types` and `"require".types` so TypeScript resolves types cleanly under `"moduleResolution": "node16"`, `"nodenext"`, and `"bundler"`.
+
+---
+
 ## [1.4.0] - 2026-12-02
 
 ### 🌟 Enterprise Power Features & Workflow Suite (Zero Dependencies)
