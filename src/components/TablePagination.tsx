@@ -17,7 +17,7 @@ export interface TablePaginationProps {
   dir?: "ltr" | "rtl" | "auto";
 }
 
-export function TablePagination({
+function TablePaginationInner({
   page,
   pageSize,
   totalRecords,
@@ -159,3 +159,5 @@ export function TablePagination({
     </div>
   );
 }
+
+export const TablePagination = React.memo(TablePaginationInner);

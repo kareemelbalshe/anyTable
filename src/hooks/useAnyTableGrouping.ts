@@ -32,6 +32,8 @@ export function useAnyTableGrouping<TData = any>({
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
     () => new Set(groupConfig?.defaultCollapsedGroups || [])
   );
+  const collapsedGroupsRef = useRef<Set<string>>(collapsedGroups);
+  collapsedGroupsRef.current = collapsedGroups;
   const initializedDefaultCollapseRef = useRef<string | null>(null);
 
   const groupConfigRef = useRef(groupConfig);
@@ -68,16 +70,15 @@ export function useAnyTableGrouping<TData = any>({
   }, []);
 
   const toggleGroup = useCallback((groupKey: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupKey)) {
-        next.delete(groupKey);
-      } else {
-        next.add(groupKey);
-      }
-      groupConfigRef.current?.onGroupCollapseChange?.(Array.from(next));
-      return next;
-    });
+    const next = new Set(collapsedGroupsRef.current);
+    if (next.has(groupKey)) {
+      next.delete(groupKey);
+    } else {
+      next.add(groupKey);
+    }
+    collapsedGroupsRef.current = next;
+    setCollapsedGroups(next);
+    groupConfigRef.current?.onGroupCollapseChange?.(Array.from(next));
   }, []);
 
   const expandAllGroups = useCallback(() => {

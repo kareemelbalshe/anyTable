@@ -243,7 +243,8 @@ describe("AnyTable Enterprise & Dashboard Suite", () => {
       });
 
       expect(fetcher).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 2, cursor: "cur_2" })
+        expect.objectContaining({ page: 2, cursor: "cur_2" }),
+        expect.any(AbortSignal)
       );
       expect(screen.getByText("ORD-1")).toBeInTheDocument();
       expect(screen.getByText("ORD-3")).toBeInTheDocument();

@@ -4,6 +4,48 @@ All notable changes to **AnyTable** (`@kareemelbalshe/any-table`) are documented
 
 ---
 
+## [2.1.0] - 2026-12-24
+
+### 🎛️ Modular Feature Selection System (Choose Only What Your System Needs)
+- **`featurePreset` (`bare` | `minimal` | `basic` | `standard` | `crud` | `analytics` | `enterprise`)**: Choose a ready-made profile matching your system type (default remains `standard` for 100% backward compatibility).
+- **Fine-Grained `features` Map & RBAC Gates**: Enable or disable any of the **27 classic & v1.4/v2.0 features** individually (`toolbar`, `header`, `search`, `sorting`, `multiSort`, `pagination`, `selection`, `actions`, `export`, `virtualization`, `columnResizing`, `autoColumns`, `columnVisibility`, `columnFilters`, `expandable`, `inlineEditing`, `bulkActions`, `summary`, `columnReordering`, `responsiveCards`, `grouping`, `savedViews`, `infiniteScroll`, `treeData`, `keyboardNavigation`, `print`, `undoRedo`), plus `showToolbar`. Passing `false` disables `actions`, `inlineEditing`, `bulkActions`, `expandable`, `grouping`, `summary`, `toolbar`, or `header` even if their callbacks/data props are provided.
+- **`AnyTableConfigProvider` & `useAnyTableConfig()`**: Share global feature defaults, locale, direction, messages, slots, and theme across an entire app or subtree.
+- **`createAnyTable(defaults)` Factory**: Build reusable system-specific table components with merged defaults and full `forwardRef` (`TableInstance`) support.
+- **Consistent Global & Local Feature Gates (`features={false}` & `AnyTableConfigProvider`)**:
+  - `bare` preset and `features={false}` now also disable `actions` consistently (use `minimal` or `features={{ actions: true }}` to keep row actions).
+  - Global `AnyTableConfigProvider` gates (`features={{ expandable: false, grouping: false, actions: false, inlineEditing: false, bulkActions: false }}` or `features={false}`) now reliably disable `expandable` and `grouping` even when local props are passed, and local `features={{ expandable: true, grouping: true }}` cleanly re-enables them.
+- **Tree-Shakeable Subpath Entry Points & `<AnyTableLite />`**:
+  - Added `"sideEffects": ["**/*.css"]` and multi-entry ESM/CJS builds with full dual `.d.ts` / `.d.cts` types (`node16`, `nodenext`, `bundler`):
+    - `@kareemelbalshe/any-table/lite` — ultra-light `<AnyTableLite />` (`103.3 KB` raw / `27.8 KB` gzip, ~57% smaller than full `65.2 KB` gzip)
+    - `@kareemelbalshe/any-table/headless` — CSS-free `useAnyTable()` & hooks (`106.6 KB` raw / `31.1 KB` gzip)
+    - `@kareemelbalshe/any-table/adapters` — pure zero-React data/API adapters (`25.1 KB` raw / `8.4 KB` gzip)
+    - `@kareemelbalshe/any-table/export` — standalone CSV/Excel/JSON/Print engine (`16.1 KB` raw / `6.3 KB` gzip)
+- **Zero Wasted Storage Reads**: Persistence hooks (`columnVisibility`, `reorderableColumns`, `resizableColumns`, `savedViews`) skip `localStorage.getItem` completely when disabled.
+- **Logic Consistency & Headless Parity**:
+  - Wired previously unused `SearchConfig` (`filter`, `searchableColumns`, `param`, `mode`), `SortingConfig` (`mode`, `sortByParam`, `sortOrderParam`, `sortsParam`), `ColumnFiltersConfig` (`mode`), and `PaginationConfig` (`pageParam`, `pageSizeParam`, `mode`) options across `useAnyTableData`, `<AnyTable />`, `<AnyTableLite />`, and `useAnyTable()`.
+  - Added `fallbackStorageKey` support to `useAnyTableColumnVisibility` matching `columnOrder`, `columnResizing`, and `savedViews`.
+  - Aligned headless `useAnyTable()` with `<AnyTable />` (auto page reset on search/filter changes, 4-way `sharedStorageKey`, disabling `pagination.enabled` under `infiniteScroll`, `tree.flatVisibleRows` for selection/resizing/edit history, `savedViews.applyView`/`saveCurrentView`, `editHistory`, and `responsive`).
+  - Extracted shared `useInlineCellEdit` hook and `applyOptimisticOverrides` helper used by both `TableBody` and `TableCardList`, eliminating duplicated inline-edit logic.
+  - Documented the two-category feature precedence rule (behavioral props vs. RBAC/handler-driven gates) in `featurePresets.ts` and `README.md`.
+- **Stability, React 18/19 StrictMode & Reliability Fixes**:
+  - Fixed `useAnyTableColumnFilters` resetting the open/closed filter row state when parent components re-render with inline `{ defaultOpen: true }`.
+  - Fixed `useAnyTableData` `loadMore` stale `nextTotalLoaded` under React 18/19 Automatic Batching and added `AbortController` + query epoch guards to prevent race conditions appending stale pages onto new search results.
+  - Fixed `useAnyTableSelection` cross-page `allSelected` / `isIndeterminate` calculation and upgraded row resolution from O(N²) to O(N) while preserving selections on other pages.
+  - Removed side effects (external callbacks and `localStorage` writes) from inside `setState` updaters across all 7 hooks (`selection`, `sorting`, `columnVisibility`, `grouping`, `expand`, `tree`, `savedViews`) for clean React 18/19 StrictMode compliance.
+  - Fixed `TableHeader` leaking `document` `mousemove`/`mouseup` resize listeners if unmounted mid-drag.
+  - Added variable-height support (`estimateRowHeight`, `expandedRowHeight`, prefix-sum `Float64Array` + binary search, keeping O(1) fixed-height fast path) to `useAnyTableVirtualizer` and `<AnyTable virtualized expandable />`.
+- **Performance Optimizations (10k–100k Rows @ 60fps)**:
+  - Memoized `TableFooter` summary aggregations and wrapped `TableFooter`, `TableHeader`, `TableToolbar`, `TablePagination`, and `TableBulkBar` in `React.memo` with stabilized `summaryRows`, `selectedKeysArray`, and `pageWindow` props so virtual scroll frames never re-aggregate 100k rows.
+  - Sampled only the first 50 rows inside `resolveColumns` for column type inference (avoiding O(cols × 100k) allocations).
+  - Split `useAnyTableData` client pipeline into 3 chained `useMemo` stages (`filteredRows` → `sortedRows` → O(1) `displayRows` slice), so changing pages never re-filters or re-sorts.
+  - Replaced per-comparison `localeCompare` in `sortAdapter` with a module-level reusable `Intl.Collator` (natural numeric & case-insensitive).
+  - Exported compiled single-row matchers `createSearchRowMatcher` and `createColumnFilterRowMatcher` and used them in tree filtering to eliminate per-node wrapper allocations.
+  - Added `useResolvedTableFeatures` hook (memoized strictly on feature-relevant props) preventing unnecessary hook recalculations on unrelated parent re-renders.
+- **Headless Hook Support**: `useAnyTable()` accepts `featurePreset` / `features`, honors `AnyTableConfigProvider`, and exposes resolved `table.features`.
+- **Demo & Documentation**: Added interactive **🎛️ Feature Builder** subtab in Developer Guide, updated [README.md](./README.md) (English & Arabic guides), and added **"Pay Only For Features You Enable"** section to [BACKEND_API_GUIDE.md](./BACKEND_API_GUIDE.md).
+
+---
+
 ## [2.0.0] - 2026-12-24
 
 > **Major Release — Complete Zero-Dependency Enterprise Data Grid Platform**  

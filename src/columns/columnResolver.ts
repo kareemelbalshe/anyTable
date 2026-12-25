@@ -11,6 +11,8 @@ export interface ResolveColumnsParams<TData = any> {
   headerData?: string[]; // Legacy AnyTable prop
 }
 
+const TYPE_INFERENCE_SAMPLE_SIZE = 50;
+
 /**
  * Normalizes and resolves all column definitions, merging developer explicit columns,
  * legacy props, and auto-generated columns seamlessly.
@@ -19,12 +21,17 @@ export function resolveColumns<TData = any>(
   params: ResolveColumnsParams<TData>
 ): ColumnDef<TData>[] {
   const { data = [], columns, autoColumns = true, thead, headerData } = params;
+  // Sample at most 50 rows for type inference to avoid O(cols * 100k) allocations
+  const sampleRows =
+    data.length > TYPE_INFERENCE_SAMPLE_SIZE
+      ? data.slice(0, TYPE_INFERENCE_SAMPLE_SIZE)
+      : data;
 
   // 1. Support Legacy Props: `thead` + `headerData`
   if (headerData && Array.isArray(headerData) && headerData.length > 0) {
     return headerData.map((key, idx) => {
       const title = thead && thead[idx] ? thead[idx] : toTitleCase(key);
-      const sampleValues = data.map((d) => getNestedValue(d, key));
+      const sampleValues = sampleRows.map((d) => getNestedValue(d, key));
       const inferredType = inferColumnType(key, sampleValues);
 
       return {
@@ -42,7 +49,7 @@ export function resolveColumns<TData = any>(
   if (columns && Array.isArray(columns) && columns.length > 0) {
     return columns.map((col) => {
       if (typeof col === "string") {
-        const sampleValues = data.map((d) => getNestedValue(d, col));
+        const sampleValues = sampleRows.map((d) => getNestedValue(d, col));
         const inferredType = inferColumnType(col, sampleValues);
         return {
           key: col,
@@ -57,7 +64,12 @@ export function resolveColumns<TData = any>(
       // If object, fill defaults
       const keyStr = String(col.key);
       const title = col.title !== undefined ? col.title : toTitleCase(keyStr);
-      const inferredType = col.type || inferColumnType(keyStr, data.map((d) => getNestedValue(d, keyStr)));
+      const inferredType =
+        col.type ||
+        inferColumnType(
+          keyStr,
+          sampleRows.map((d) => getNestedValue(d, keyStr))
+        );
 
       return {
         ...col,

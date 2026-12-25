@@ -1,10 +1,11 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { ColumnDef } from "../types/column.types";
 import { ColumnVisibilityConfig } from "../types/table.types";
 
 export interface UseAnyTableColumnVisibilityParams<TData = any> {
   columns: ColumnDef<TData>[];
   config?: boolean | ColumnVisibilityConfig;
+  fallbackStorageKey?: string;
 }
 
 const STORAGE_PREFIX = "anytable_cols_";
@@ -43,6 +44,7 @@ function writeStoredHiddenColumns(storageKey?: string, keys?: string[]): void {
 export function useAnyTableColumnVisibility<TData = any>({
   columns,
   config,
+  fallbackStorageKey,
 }: UseAnyTableColumnVisibilityParams<TData>) {
   const visibilityConfig = useMemo<ColumnVisibilityConfig>(() => {
     if (typeof config === "object" && config !== null) return config;
@@ -56,7 +58,7 @@ export function useAnyTableColumnVisibility<TData = any>({
     return Boolean(config);
   }, [config]);
 
-  const storageKey = visibilityConfig.storageKey;
+  const storageKey = visibilityConfig.storageKey ?? fallbackStorageKey;
 
   const defaultHiddenKeys = useMemo(() => {
     const set = new Set<string>(visibilityConfig.defaultHiddenColumns || []);
@@ -69,17 +71,21 @@ export function useAnyTableColumnVisibility<TData = any>({
   }, [columns, visibilityConfig.defaultHiddenColumns]);
 
   const [hiddenColumnKeys, setHiddenColumnKeysState] = useState<string[]>(() => {
+    if (!enabled) return defaultHiddenKeys;
     const stored = readStoredHiddenColumns(storageKey);
     return stored ?? defaultHiddenKeys;
   });
+  const hiddenColumnKeysRef = useRef<string[]>(hiddenColumnKeys);
+  hiddenColumnKeysRef.current = hiddenColumnKeys;
 
-  // Sync if storageKey changes
+  // Sync if storageKey changes (only when enabled)
   useEffect(() => {
+    if (!enabled) return;
     const stored = readStoredHiddenColumns(storageKey);
     if (stored) {
       setHiddenColumnKeysState(stored);
     }
-  }, [storageKey]);
+  }, [enabled, storageKey]);
 
   const hiddenSet = useMemo(() => {
     if (!enabled) return new Set<string>();
@@ -111,26 +117,25 @@ export function useAnyTableColumnVisibility<TData = any>({
       const targetCol = columns.find((c) => String(c.key) === key);
       if (targetCol?.hideable === false) return;
 
-      setHiddenColumnKeysState((prev) => {
-        const prevSet = new Set(prev);
-        if (prevSet.has(key)) {
-          prevSet.delete(key);
-        } else {
-          // Prevent hiding the last remaining visible column
-          const remainingVisible = columns.filter(
-            (c) =>
-              String(c.key) !== key &&
-              (c.hideable === false || !prevSet.has(String(c.key)))
-          );
-          if (remainingVisible.length === 0) {
-            return prev;
-          }
-          prevSet.add(key);
+      const prevSet = new Set(hiddenColumnKeysRef.current);
+      if (prevSet.has(key)) {
+        prevSet.delete(key);
+      } else {
+        // Prevent hiding the last remaining visible column
+        const remainingVisible = columns.filter(
+          (c) =>
+            String(c.key) !== key &&
+            (c.hideable === false || !prevSet.has(String(c.key)))
+        );
+        if (remainingVisible.length === 0) {
+          return;
         }
-        const next = Array.from(prevSet);
-        notifyChange(next);
-        return next;
-      });
+        prevSet.add(key);
+      }
+      const next = Array.from(prevSet);
+      hiddenColumnKeysRef.current = next;
+      setHiddenColumnKeysState(next);
+      notifyChange(next);
     },
     [columns, notifyChange]
   );

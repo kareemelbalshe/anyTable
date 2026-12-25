@@ -291,7 +291,22 @@ public record TableMeta(int Total, int Page, int PageSize, int TotalPages, strin
 
 ---
 
-## 5. ✅ قائمة مراجعة سريعة تقولها لمطور الـ Backend قبل البدء
+## 5. اربط فقط ما تفعّله (Pay Only For Features You Enable)
+
+إذا اخترت ميزات محددة عبر `featurePreset` أو `features={{ ... }}`، فلا تحتاج من مطور الـ Backend تنفيذ إلا الـ Parameters والـ Endpoints الخاصة بالميزات المفعّلة فقط:
+
+| `featurePreset` أو الميزة | ما المطلوب من الـ Backend؟ | ما غير مطلوب تماماً (اختياري) |
+| :--- | :--- | :--- |
+| **`bare` / `minimal`** | فقط `GET /api/resource` يرجع `{ data: [...] }` | لا `page`/`limit`، لا `q`، لا `sorts`، لا `filters`، لا `PATCH` |
+| **`basic`** | `page`, `limit`, `sortBy`, `sortOrder` + `meta.total` | لا `q`، لا `sorts[]`، لا `filters`، لا `cursor`، لا `all=true` |
+| **`standard`** *(الافتراضي)* | `page`, `limit`, `q`, `sortBy`, `sortOrder` (`sorts[]` اختياري) | لا `filters`، لا `cursor`، لا `all=true`، لا `POST /bulk` |
+| **`crud`** | نفس `standard` + `filters` + `PATCH /:id` / `POST /bulk` (لو مفعّلين) | لا `cursor`، لا `/children` |
+| **`analytics`** | نفس `standard` + `filters` + `sorts[]` + `all=true` (للتصدير والطباعة) | لا `PATCH /:id`، لا `POST /bulk`، لا `cursor` |
+| **`enterprise`** | كل ما سبق حسب ما تفعّله فعلياً في `features` | لا `/children` إلا لو `treeData` مفعّل، ولا `cursor` إلا لو `infiniteScroll` مفعّل |
+
+---
+
+## 6. ✅ قائمة مراجعة سريعة تقولها لمطور الـ Backend قبل البدء
 
 - [ ] رجّع الاستجابة دائماً داخل `{ data: [...], meta: { total, page, pageSize, totalPages, nextCursor, hasNextPage } }`.
 - [ ] ادعم `q` للبحث، و`filters` كـ JSON لفلترة الأعمدة (بما فيها `>=`, `<=`, `>`, `<`, `=` للأرقام).

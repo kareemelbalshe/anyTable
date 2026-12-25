@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { SortingConfig } from "../types/table.types";
 import { SortDirection, SortItem } from "../types/column.types";
 
@@ -43,6 +43,9 @@ export function useAnyTableSorting<TData = any>({
     return [];
   });
 
+  const sortsRef = useRef<SortItem[]>(sorts);
+  sortsRef.current = sorts;
+
   const sortBy = sorts[0]?.key ?? null;
   const sortOrder: SortDirection = sorts[0]?.order ?? null;
 
@@ -58,48 +61,48 @@ export function useAnyTableSorting<TData = any>({
     (columnKey: string, isMultiEvent = false) => {
       if (!enabled) return;
 
-      setSortsState((prev) => {
-        let next: SortItem[];
+      const prev = sortsRef.current;
+      let next: SortItem[];
 
-        if (isMultiEvent && multiEnabled) {
-          const existingIdx = prev.findIndex((item) => item.key === columnKey);
-          if (existingIdx === -1) {
-            const candidate = [...prev, { key: columnKey, order: "asc" as const }];
-            if (maxMultiSortCount && maxMultiSortCount > 0 && candidate.length > maxMultiSortCount) {
-              next = candidate.slice(candidate.length - maxMultiSortCount);
-            } else {
-              next = candidate;
-            }
+      if (isMultiEvent && multiEnabled) {
+        const existingIdx = prev.findIndex((item) => item.key === columnKey);
+        if (existingIdx === -1) {
+          const candidate = [...prev, { key: columnKey, order: "asc" as const }];
+          if (maxMultiSortCount && maxMultiSortCount > 0 && candidate.length > maxMultiSortCount) {
+            next = candidate.slice(candidate.length - maxMultiSortCount);
           } else {
-            const current = prev[existingIdx];
-            if (current.order === "asc") {
-              next = prev.map((item, idx) =>
-                idx === existingIdx ? { ...item, order: "desc" } : item
-              );
-            } else if (allowUnsort) {
-              next = prev.filter((_, idx) => idx !== existingIdx);
-            } else {
-              next = prev.map((item, idx) =>
-                idx === existingIdx ? { ...item, order: "asc" } : item
-              );
-            }
+            next = candidate;
           }
         } else {
-          const primary = prev.length === 1 ? prev[0] : prev[0];
-          if (!primary || primary.key !== columnKey) {
-            next = [{ key: columnKey, order: "asc" }];
-          } else if (primary.order === "asc") {
-            next = [{ key: columnKey, order: "desc" }];
+          const current = prev[existingIdx];
+          if (current.order === "asc") {
+            next = prev.map((item, idx) =>
+              idx === existingIdx ? { ...item, order: "desc" } : item
+            );
           } else if (allowUnsort) {
-            next = [];
+            next = prev.filter((_, idx) => idx !== existingIdx);
           } else {
-            next = [{ key: columnKey, order: "asc" }];
+            next = prev.map((item, idx) =>
+              idx === existingIdx ? { ...item, order: "asc" } : item
+            );
           }
         }
+      } else {
+        const primary = prev[0];
+        if (!primary || primary.key !== columnKey) {
+          next = [{ key: columnKey, order: "asc" }];
+        } else if (primary.order === "asc") {
+          next = [{ key: columnKey, order: "desc" }];
+        } else if (allowUnsort) {
+          next = [];
+        } else {
+          next = [{ key: columnKey, order: "asc" }];
+        }
+      }
 
-        emitChange(next);
-        return next;
-      });
+      sortsRef.current = next;
+      setSortsState(next);
+      emitChange(next);
     },
     [enabled, multiEnabled, maxMultiSortCount, allowUnsort, emitChange]
   );

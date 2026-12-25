@@ -1,11 +1,12 @@
 import React, { useState } from "react";
+import { FeatureBuilderPanel } from "./components/FeatureBuilderPanel";
 
 interface DeveloperGuideProps {
   onCopySnippet: (text: string, title: string) => void;
 }
 
 export const DeveloperGuide: React.FC<DeveloperGuideProps> = ({ onCopySnippet }) => {
-  const [activeSubTab, setActiveSubTab] = useState<"quickstart" | "protips" | "templates" | "api_tiers" | "backend_contract">("quickstart");
+  const [activeSubTab, setActiveSubTab] = useState<"quickstart" | "feature_builder" | "protips" | "templates" | "api_tiers" | "backend_contract">("quickstart");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const handleCopy = (id: string, code: string, title: string) => {
@@ -37,7 +38,7 @@ export const DeveloperGuide: React.FC<DeveloperGuideProps> = ({ onCopySnippet })
           <div className="w-full lg:w-auto bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-gray-200 dark:border-gray-800 p-4 rounded-2xl shadow-lg flex flex-col gap-2">
             <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
               <span>Quick Install</span>
-              <span className="text-emerald-500 font-mono">v2.0.0</span>
+              <span className="text-emerald-500 font-mono">v2.1.0</span>
             </div>
             <div className="flex items-center gap-2 bg-gray-100 dark:bg-slate-950 px-3 py-2 rounded-xl border border-gray-200 dark:border-gray-800">
               <code className="text-xs font-mono text-primary font-bold selection:bg-primary selection:text-white">
@@ -58,6 +59,7 @@ export const DeveloperGuide: React.FC<DeveloperGuideProps> = ({ onCopySnippet })
         <div className="flex flex-wrap gap-2 mt-6 pt-6 border-t border-gray-200/60 dark:border-gray-800/60">
           {[
             { id: "quickstart", label: "⚡ Quick Start (3 Lines of Code)", icon: "⚡" },
+            { id: "feature_builder", label: "🎛️ Feature Builder", icon: "🎛️" },
             { id: "api_tiers", label: "🌐 3-Tier API Architecture", icon: "🌐" },
             { id: "backend_contract", label: "🤝 Backend API Contract", icon: "🤝" },
             { id: "protips", label: "💡 7 Golden Pro Tips", icon: "💡" },
@@ -192,6 +194,13 @@ export function ProductsView() {
             </pre>
           </div>
         </div>
+      )}
+
+      {/* ========================================================
+          SUBTAB: INTERACTIVE FEATURE BUILDER
+          ======================================================== */}
+      {activeSubTab === "feature_builder" && (
+        <FeatureBuilderPanel onCopySnippet={onCopySnippet} />
       )}
 
       {/* ========================================================

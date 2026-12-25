@@ -1,36 +1,33 @@
 import { getNestedValue } from "./objectUtils";
 
 /**
- * Filters a list of rows locally by checking whether any searchable column's value matches the search query.
+ * Compiles a reusable single-row search matcher once per query so flat & tree filtering
+ * do not re-normalize or re-tokenize the query for every row/node.
  */
-export function filterRowsBySearch<TData = any>(
-  rows: TData[],
+export function createSearchRowMatcher<TData = any>(
   query: string,
   searchableKeys?: (string | keyof TData)[],
   customFilter?: (row: TData, search: string) => boolean
-): TData[] {
-  if (!rows || !rows.length) return [];
-  if (!query || typeof query !== "string" || !query.trim()) return rows;
+): ((row: TData) => boolean) | null {
+  if (!query || typeof query !== "string" || !query.trim()) return null;
 
   const normalizedQuery = query.trim().toLowerCase();
 
-  // If custom filter predicate is provided, use it
   if (customFilter && typeof customFilter === "function") {
-    return rows.filter((row) => customFilter(row, normalizedQuery));
+    return (row: TData) => customFilter(row, normalizedQuery);
   }
 
-  // Tokenize search query for multi-word matching (e.g. 'Ahmed Ali')
   const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  const hasExplicitKeys = Boolean(searchableKeys && searchableKeys.length > 0);
 
-  return rows.filter((row) => {
+  return (row: TData) => {
     if (!row || typeof row !== "object") return false;
 
-    // Collect all stringifiable values from the row
     const valuesToSearch: string[] = [];
 
-    if (searchableKeys && searchableKeys.length > 0) {
-      for (const key of searchableKeys) {
-        const val = getNestedValue(row, key as string);
+    if (hasExplicitKeys && searchableKeys) {
+      for (let i = 0; i < searchableKeys.length; i++) {
+        const val = getNestedValue(row, searchableKeys[i] as string);
         if (val !== null && val !== undefined) {
           if (typeof val === "object") {
             valuesToSearch.push(JSON.stringify(val).toLowerCase());
@@ -40,15 +37,27 @@ export function filterRowsBySearch<TData = any>(
         }
       }
     } else {
-      // Search all non-function values in the object recursively
       extractSearchableStrings(row, valuesToSearch);
     }
 
     const rowText = valuesToSearch.join(" ");
-
-    // Every search token must match somewhere in the row
     return queryTokens.every((token) => rowText.includes(token));
-  });
+  };
+}
+
+/**
+ * Filters a list of rows locally by checking whether any searchable column's value matches the search query.
+ */
+export function filterRowsBySearch<TData = any>(
+  rows: TData[],
+  query: string,
+  searchableKeys?: (string | keyof TData)[],
+  customFilter?: (row: TData, search: string) => boolean
+): TData[] {
+  if (!rows || !rows.length) return [];
+  const matcher = createSearchRowMatcher(query, searchableKeys, customFilter);
+  if (!matcher) return rows;
+  return rows.filter(matcher);
 }
 
 function extractSearchableStrings(obj: any, collector: string[], depth = 0): void {

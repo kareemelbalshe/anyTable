@@ -17,6 +17,8 @@ export function useAnyTableExpand<TData = any>({
   const [expandedKeys, setExpandedKeys] = useState<Set<string | number>>(
     () => new Set(config?.defaultExpandedKeys || [])
   );
+  const expandedKeysRef = useRef<Set<string | number>>(expandedKeys);
+  expandedKeysRef.current = expandedKeys;
 
   const configRef = useRef(config);
   configRef.current = config;
@@ -35,19 +37,18 @@ export function useAnyTableExpand<TData = any>({
   const toggleExpandRow = useCallback(
     (key: string | number) => {
       if (!enabled) return;
-      setExpandedKeys((prev) => {
-        const next = new Set(prev);
-        if (next.has(key)) {
-          next.delete(key);
-        } else {
-          if (configRef.current?.accordion) {
-            next.clear();
-          }
-          next.add(key);
+      const next = new Set(expandedKeysRef.current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        if (configRef.current?.accordion) {
+          next.clear();
         }
-        configRef.current?.onExpandChange?.(Array.from(next));
-        return next;
-      });
+        next.add(key);
+      }
+      expandedKeysRef.current = next;
+      setExpandedKeys(next);
+      configRef.current?.onExpandChange?.(Array.from(next));
     },
     [enabled]
   );

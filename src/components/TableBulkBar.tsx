@@ -28,7 +28,7 @@ const VARIANT_CLASSES: Record<
     "bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-slate-700",
 };
 
-export function TableBulkBar<TData = any>({
+function TableBulkBarInner<TData = any>({
   selectedRows,
   selectedKeys,
   bulkActions,
@@ -117,3 +117,5 @@ export function TableBulkBar<TData = any>({
     </div>
   );
 }
+
+export const TableBulkBar = React.memo(TableBulkBarInner) as typeof TableBulkBarInner;

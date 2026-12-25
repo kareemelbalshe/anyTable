@@ -8,6 +8,131 @@ import { TableMessages } from "../i18n";
 export type ExportScope = "all" | "current-page" | "selected" | "auto";
 export type ExportFormat = "csv" | "json" | "excel";
 
+/**
+ * Named feature presets tailored to different system types:
+ * - `bare`: Pure table body + headers only (no toolbar, search, sort, pagination, or summary).
+ * - `minimal`: Toolbar & headers only (for custom headers/actions without built-in controls).
+ * - `basic`: Read-only paginated & single-column sortable table (no search, no multi-sort).
+ * - `standard`: Default AnyTable experience (100% backward-compatible with v1.x/v2.0).
+ * - `crud`: Admin CRUD table (standard + selection, column filters, visibility, CSV export, mobile cards).
+ * - `analytics`: BI / Reporting table (filters, visibility, resizing, reordering, multi-sort, summary, Excel/JSON/CSV, print, saved views).
+ * - `enterprise`: Full-power suite (analytics + selection, mobile cards, keyboard nav, undo/redo, inline edit, bulk actions).
+ */
+export type TableFeaturePreset =
+  | "bare"
+  | "minimal"
+  | "basic"
+  | "standard"
+  | "crud"
+  | "analytics"
+  | "enterprise";
+
+/**
+ * Fine-grained feature flags & inline configs allowing developers to enable
+ * ONLY the exact features their system needs (both classic core features and v1.4+/v2.0+ suites).
+ *
+ * Passing `false` to any feature explicitly disables it — even if related props (such as
+ * `onCellEdit`, `bulkActions`, `actions`, `expandable`, `groupBy`, or `col.summary`) are passed.
+ */
+export interface TableFeaturesConfig<TData = any> {
+  // --- Core / Classic Features ---
+  /** Show or hide the top toolbar section (title, search, actions, filters, export, etc.). */
+  toolbar?: boolean;
+  /** Show or hide the table `<thead>` header row. */
+  header?: boolean;
+  /** Global debounced search bar & client/server search execution. */
+  search?: boolean | SearchConfig<TData>;
+  /** Column header sorting (single or multi depending on `multiSort`). */
+  sorting?: boolean | SortingConfig<TData>;
+  /** Multi-column sorting via Shift + Click with priority badges (1, 2, ...). */
+  multiSort?: boolean;
+  /** Client/server pagination controls. */
+  pagination?: boolean | PaginationConfig;
+  /** Row selection checkboxes (`selectable`). */
+  selection?: boolean;
+  /** Row action buttons & PATCH switches column (set `false` to hide even if `actions` prop is passed). */
+  actions?: boolean;
+  /** CSV / JSON / Excel export engine & toolbar dropdown. */
+  export?: boolean | ExportConfig<TData>;
+  /** 60fps DOM virtualization for large datasets (100k+ rows). */
+  virtualization?: boolean | VirtualizedConfig;
+  /** Drag-to-resize columns with persistence & double-click auto-fit. */
+  columnResizing?: boolean | ColumnResizingConfig;
+  /** Automatically infer columns from data rows when `columns` is omitted or partial. */
+  autoColumns?: boolean;
+
+  // --- v1.4.0 Enterprise Features ---
+  /** Toolbar column visibility toggle dropdown with `localStorage` persistence. */
+  columnVisibility?: boolean | ColumnVisibilityConfig;
+  /** Smart per-column filter row below the header (text, select, boolean, date, numeric ops). */
+  columnFilters?: boolean | ColumnFiltersConfig;
+  /** Expandable master-detail rows (`false` disables even when `expandable` prop is passed). */
+  expandable?: boolean | ExpandableConfig<TData>;
+  /** Inline cell editing (`false` disables editing even when `onCellEdit` prop is passed). */
+  inlineEditing?: boolean;
+  /** Contextual bulk actions bar (`false` disables bar even when `bulkActions` prop is passed). */
+  bulkActions?: boolean;
+  /** Summary / aggregation footer row `<tfoot>` (`false` hides footer even when columns define `summary`). */
+  summary?: boolean;
+
+  // --- v2.0.0 UX, Enterprise & DX Features ---
+  /** HTML5 drag & drop column reordering with persistence. */
+  columnReordering?: boolean | ColumnReorderingConfig;
+  /** Automatic mobile card view transformation on narrow viewports. */
+  responsiveCards?: boolean | ResponsiveMode | ResponsiveConfig<TData>;
+  /** Row grouping with collapsible headers and per-group subtotals. */
+  grouping?: boolean | ((keyof TData & string) | string) | GroupByConfig<TData> | null;
+  /** Saved views / presets bar with `localStorage` persistence. */
+  savedViews?: boolean | SavedViewsConfig;
+  /** Infinite scroll with cursor & page/limit pagination support. */
+  infiniteScroll?: boolean | InfiniteScrollConfig;
+  /** Hierarchical tree data rows with nested children & async lazy loading. */
+  treeData?: boolean | TreeDataConfig<TData>;
+  /** Excel-like keyboard cell navigation, Ctrl+C copy, Space select, Enter edit. */
+  keyboardNavigation?: boolean | KeyboardNavigationConfig;
+  /** Formatted print preview button in toolbar. */
+  print?: boolean;
+  /** Undo / Redo edit history (Ctrl+Z / Ctrl+Y) and flash highlighting for inline edits. */
+  undoRedo?: boolean | UndoRedoConfig;
+}
+
+/**
+ * Global defaults shared across all `<AnyTable>` and `useAnyTable()` instances
+ * wrapped in `<AnyTableConfigProvider>`.
+ */
+export interface AnyTableGlobalConfig {
+  /** Default feature preset for all tables in this subtree. */
+  featurePreset?: TableFeaturePreset;
+  /** Default feature flags/configs for all tables in this subtree. */
+  features?: boolean | TableFeaturesConfig<any>;
+  /** Default locale (`'en' | 'ar' | string`). */
+  locale?: "en" | "ar" | string;
+  /** Default text direction (`'ltr' | 'rtl' | 'auto'`). */
+  dir?: "ltr" | "rtl" | "auto";
+  /** Default custom translation messages dictionary. */
+  messages?: Partial<TableMessages>;
+  /** Default visual theme preset. */
+  preset?: TablePreset;
+  /** Default custom theme token overrides. */
+  theme?: Partial<AnyTableTheme>;
+  /** Default internal component slot overrides. */
+  slots?: TableSlots<any>;
+  /** Default table border visibility. */
+  bordered?: boolean;
+  /** Default zebra row striping. */
+  striped?: boolean;
+  /** Default row hover highlighting. */
+  hoverable?: boolean;
+  /** Default compact density. */
+  compact?: boolean;
+  /** Default sticky header state. */
+  stickyHeader?: boolean;
+  /** Default header title for actions column. */
+  actionsTitle?: string;
+  /** Default width for actions column. */
+  actionsWidth?: string | number;
+}
+
 export interface ExportContext<TData = any> {
   format: ExportFormat;
   scope: ExportScope;
@@ -127,6 +252,18 @@ export interface VirtualizedConfig {
    * Number of rows to render outside visible viewport above and below. Defaults to 10.
    */
   overscan?: number;
+
+  /**
+   * Extra estimated height in pixels added for expanded master-detail rows when `expandable` is active.
+   * Defaults to 220.
+   */
+  expandedRowHeight?: number;
+
+  /**
+   * Optional custom per-row height estimator (in pixels) for variable-height virtualized rows.
+   * When omitted, the virtualizer uses the O(1) fixed `rowHeight` fast path.
+   */
+  estimateRowHeight?: (index: number) => number;
 }
 
 export interface ColumnVisibilityConfig {
@@ -885,6 +1022,24 @@ export interface AnyTableProps<TData = any> {
   undoRedo?: boolean | UndoRedoConfig;
 
   /**
+   * Named feature profile to turn on only the features your system needs:
+   * `'bare' | 'minimal' | 'basic' | 'standard' | 'crud' | 'analytics' | 'enterprise'`.
+   * Defaults to `'standard'` (or the nearest `<AnyTableConfigProvider>` setting).
+   */
+  featurePreset?: TableFeaturePreset;
+
+  /**
+   * Fine-grained feature selection map (or `false` to turn off all optional features).
+   * Explicitly setting a key to `false` disables it even if a related prop is passed.
+   */
+  features?: boolean | TableFeaturesConfig<TData>;
+
+  /**
+   * Whether to show the top toolbar section (title, search, actions, filters, export, etc.).
+   */
+  showToolbar?: boolean;
+
+  /**
    * Custom component overrides for internal UI regions while keeping all table state & logic intact.
    */
   slots?: TableSlots<TData>;
@@ -911,3 +1066,52 @@ export interface AnyTableProps<TData = any> {
   handleBlock?: (id: string) => void;
   buttons?: any[];
 }
+
+/**
+ * Minimal prop surface for the tree-shakeable `<AnyTableLite />` component
+ * (`@kareemelbalshe/any-table/lite`), omitting heavy enterprise hooks & panels.
+ */
+export type AnyTableLiteProps<TData = any> = Pick<
+  AnyTableProps<TData>,
+  | "data"
+  | "api"
+  | "columns"
+  | "autoColumns"
+  | "rowKey"
+  | "title"
+  | "subtitle"
+  | "actions"
+  | "actionsTitle"
+  | "actionsWidth"
+  | "search"
+  | "sorting"
+  | "pagination"
+  | "onRowClick"
+  | "loading"
+  | "loadingComponent"
+  | "emptyComponent"
+  | "emptyTitle"
+  | "emptyDescription"
+  | "errorComponent"
+  | "preset"
+  | "theme"
+  | "className"
+  | "tableClassName"
+  | "headerClassName"
+  | "rowClassName"
+  | "headerActions"
+  | "showHeader"
+  | "showToolbar"
+  | "bordered"
+  | "striped"
+  | "hoverable"
+  | "compact"
+  | "stickyHeader"
+  | "tableRef"
+  | "dir"
+  | "locale"
+  | "messages"
+  | "featurePreset"
+  | "features"
+  | "slots"
+>;

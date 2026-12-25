@@ -96,6 +96,7 @@ export function useAnyTableColumnOrder<TData = any>({
   }, [columns, orderConfig.defaultOrder]);
 
   const [storedOrder, setStoredOrderState] = useState<string[] | null>(() => {
+    if (!enabled) return null;
     const saved = readStoredColumnOrder(storageKey);
     if (saved) return saved;
     if (orderConfig.defaultOrder && orderConfig.defaultOrder.length > 0) {
@@ -104,14 +105,14 @@ export function useAnyTableColumnOrder<TData = any>({
     return null;
   });
 
-  // Sync if storageKey changes
+  // Sync if storageKey changes (only when enabled)
   useEffect(() => {
-    if (!storageKey) return;
+    if (!enabled || !storageKey) return;
     const saved = readStoredColumnOrder(storageKey);
     if (saved) {
       setStoredOrderState(saved);
     }
-  }, [storageKey]);
+  }, [enabled, storageKey]);
 
   const columnOrder = useMemo(() => {
     if (!enabled) return columns.map((c) => String(c.key));

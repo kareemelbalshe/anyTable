@@ -48,6 +48,8 @@ export function useAnyTableTree<TData = any>({
     }
     return new Set();
   });
+  const expandedKeysRef = useRef<Set<string | number>>(expandedKeys);
+  expandedKeysRef.current = expandedKeys;
 
   const [loadingKeys, setLoadingKeys] = useState<Set<string | number>>(
     () => new Set()
@@ -91,14 +93,13 @@ export function useAnyTableTree<TData = any>({
     async (key: string | number, row?: TData) => {
       if (!enabled) return;
 
-      const isCurrentlyExpanded = expandedKeys.has(key);
+      const isCurrentlyExpanded = expandedKeysRef.current.has(key);
       if (isCurrentlyExpanded) {
-        setExpandedKeys((prev) => {
-          const next = new Set(prev);
-          next.delete(key);
-          configRef.current.onTreeExpandChange?.(Array.from(next));
-          return next;
-        });
+        const next = new Set(expandedKeysRef.current);
+        next.delete(key);
+        expandedKeysRef.current = next;
+        setExpandedKeys(next);
+        configRef.current.onTreeExpandChange?.(Array.from(next));
         return;
       }
 
@@ -138,14 +139,13 @@ export function useAnyTableTree<TData = any>({
         }
       }
 
-      setExpandedKeys((prev) => {
-        const next = new Set(prev);
-        next.add(key);
-        configRef.current.onTreeExpandChange?.(Array.from(next));
-        return next;
-      });
+      const next = new Set(expandedKeysRef.current);
+      next.add(key);
+      expandedKeysRef.current = next;
+      setExpandedKeys(next);
+      configRef.current.onTreeExpandChange?.(Array.from(next));
     },
-    [enabled, expandedKeys, flattened.flatVisibleRows, rowKeyResolver, childrenKey, loadedChildrenMap]
+    [enabled, flattened.flatVisibleRows, rowKeyResolver, childrenKey, loadedChildrenMap]
   );
 
   const expandAllTreeRows = useCallback(() => {

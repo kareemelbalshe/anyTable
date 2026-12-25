@@ -35,6 +35,9 @@ export * from "./hooks";
 // Theme System
 export * from "./theme";
 
+// Feature Selection, Presets, Global Config Provider & Factory
+export * from "./config";
+
 // Internationalization & Localization
 export * from "./i18n";
 

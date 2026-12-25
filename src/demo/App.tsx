@@ -183,7 +183,7 @@ export function App() {
                   Creator & Maintainer
                 </span>
                 <span className="text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full">
-                  v2.0.0 Active
+                  v2.1.0 Active
                 </span>
               </div>
               <p className="text-xs text-gray-600 dark:text-gray-300 mt-1 max-w-2xl leading-relaxed">

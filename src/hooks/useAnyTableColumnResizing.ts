@@ -108,6 +108,9 @@ export function useAnyTableColumnResizing<TData = any>({
 
   const [columnWidths, setColumnWidthsState] = useState<Record<string, number>>(
     () => {
+      if (!enabled) {
+        return resizingConfig.defaultWidths ? { ...resizingConfig.defaultWidths } : {};
+      }
       const stored = readStoredWidths(storageKey);
       if (stored) return stored;
       return resizingConfig.defaultWidths ? { ...resizingConfig.defaultWidths } : {};
@@ -115,12 +118,12 @@ export function useAnyTableColumnResizing<TData = any>({
   );
 
   useEffect(() => {
-    if (!storageKey) return;
+    if (!enabled || !storageKey) return;
     const stored = readStoredWidths(storageKey);
     if (stored) {
       setColumnWidthsState(stored);
     }
-  }, [storageKey]);
+  }, [enabled, storageKey]);
 
   const clampWidth = useCallback(
     (key: string, width: number): number => {

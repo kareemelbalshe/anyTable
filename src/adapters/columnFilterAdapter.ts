@@ -52,24 +52,26 @@ function matchesNumericFilter(cellVal: any, filterStr: string): boolean {
 }
 
 /**
- * Filters client-side rows using per-column filter values.
+ * Compiles a reusable single-row column filter matcher once per filter set so flat & tree filtering
+ * avoid rebuilding `colMap` and cleaning active filter entries for every row/node.
  */
-export function filterRowsByColumns<TData = any>(
-  rows: TData[],
+export function createColumnFilterRowMatcher<TData = any>(
   filters: Record<string, any>,
   columns: ColumnDef<TData>[]
-): TData[] {
+): ((row: TData) => boolean) | null {
   const activeFilters = cleanActiveFilters(filters);
   const entries = Object.entries(activeFilters);
-  if (entries.length === 0) return rows;
+  if (entries.length === 0) return null;
 
   const colMap = new Map<string, ColumnDef<TData>>();
-  for (const col of columns) {
+  for (let i = 0; i < columns.length; i++) {
+    const col = columns[i];
     colMap.set(String(col.key), col);
   }
 
-  return rows.filter((row) => {
-    for (const [colKey, rawFilterVal] of entries) {
+  return (row: TData) => {
+    for (let i = 0; i < entries.length; i++) {
+      const [colKey, rawFilterVal] = entries[i];
       const col = colMap.get(colKey);
 
       if (col?.filterFn) {
@@ -138,5 +140,18 @@ export function filterRowsByColumns<TData = any>(
       }
     }
     return true;
-  });
+  };
+}
+
+/**
+ * Filters client-side rows using per-column filter values.
+ */
+export function filterRowsByColumns<TData = any>(
+  rows: TData[],
+  filters: Record<string, any>,
+  columns: ColumnDef<TData>[]
+): TData[] {
+  const matcher = createColumnFilterRowMatcher(filters, columns);
+  if (!matcher) return rows;
+  return rows.filter(matcher);
 }

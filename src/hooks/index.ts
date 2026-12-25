@@ -15,4 +15,5 @@ export * from "./useAnyTableSavedViews";
 export * from "./useAnyTableTree";
 export * from "./useAnyTableEditHistory";
 export * from "./useAnyTableExpand";
+export * from "./useInlineCellEdit";
 export * from "./useAnyTable";

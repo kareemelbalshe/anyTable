@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import {
   RowKeyResolver,
   SearchConfig,
@@ -17,11 +17,19 @@ import {
   InfiniteScrollConfig,
   TreeDataConfig,
   ExpandableConfig,
+  CellEditParams,
+  UndoRedoConfig,
+  ResponsiveMode,
+  ResponsiveConfig,
+  TableFeaturePreset,
+  TableFeaturesConfig,
 } from "../types/table.types";
 import { ColumnDef } from "../types/column.types";
 import { ApiConfig, ApiFetcherParams } from "../types/api.types";
 import { normalizeApiResponse } from "../adapters/apiAdapter";
 import { resolveColumns } from "../columns/columnResolver";
+import { useAnyTableConfig } from "../config/configContext";
+import { useResolvedTableFeatures } from "../config/featurePresets";
 import { useAnyTableSearch } from "./useAnyTableSearch";
 import { useAnyTableSorting } from "./useAnyTableSorting";
 import { useAnyTablePagination } from "./useAnyTablePagination";
@@ -35,6 +43,8 @@ import { useAnyTableGrouping } from "./useAnyTableGrouping";
 import { useAnyTableSavedViews } from "./useAnyTableSavedViews";
 import { useAnyTableTree } from "./useAnyTableTree";
 import { useAnyTableExpand } from "./useAnyTableExpand";
+import { useAnyTableEditHistory } from "./useAnyTableEditHistory";
+import { useAnyTableResponsive } from "./useAnyTableResponsive";
 import { exportToCsv, exportToExcel, exportToJson, printTableData } from "../export/exportEngine";
 import { getNestedValue } from "../adapters/objectUtils";
 
@@ -44,6 +54,8 @@ export interface UseAnyTableOptions<TData = any> {
   columns?: (ColumnDef<TData> | (keyof TData & string))[];
   autoColumns?: boolean;
   rowKey?: RowKeyResolver<TData>;
+  featurePreset?: TableFeaturePreset;
+  features?: boolean | TableFeaturesConfig<TData>;
   search?: boolean | SearchConfig<TData>;
   sorting?: boolean | SortingConfig<TData>;
   pagination?: boolean | PaginationConfig;
@@ -59,31 +71,69 @@ export interface UseAnyTableOptions<TData = any> {
   infiniteScroll?: boolean | InfiniteScrollConfig;
   treeData?: boolean | TreeDataConfig<TData>;
   expandable?: ExpandableConfig<TData>;
+  onCellEdit?: (params: CellEditParams<TData>) => Promise<void | boolean> | void | boolean;
+  undoRedo?: boolean | UndoRedoConfig;
+  responsiveMode?: ResponsiveMode | ResponsiveConfig<TData>;
 }
 
 export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}) {
+  const globalConfig = useAnyTableConfig();
+  const resolvedFeatures = useResolvedTableFeatures<TData>(
+    {
+      featurePreset: options.featurePreset,
+      features: options.features,
+      autoColumns: options.autoColumns,
+      search: options.search,
+      sorting: options.sorting,
+      pagination: options.pagination,
+      exportable: options.exportable,
+      columnVisibility: options.columnVisibility,
+      columnFilters: options.columnFilters,
+      reorderableColumns: options.reorderableColumns,
+      resizableColumns: options.resizableColumns,
+      responsiveMode: options.responsiveMode,
+      groupBy: options.groupBy,
+      savedViews: options.savedViews,
+      infiniteScroll: options.infiniteScroll,
+      treeData: options.treeData,
+      expandable: options.expandable,
+      onCellEdit: options.onCellEdit,
+      undoRedo: options.undoRedo,
+    },
+    globalConfig
+  );
+
   const {
     data: directData,
     api,
     columns: rawColumns,
-    autoColumns = true,
     rowKey,
-    search = true,
-    sorting = true,
-    pagination = true,
     manualLoading,
     onSelectionChange,
+    onCellEdit,
+  } = options;
+
+  const {
+    autoColumns,
+    search,
+    sorting,
+    pagination,
     exportable,
     columnVisibility: columnVisibilityConfig,
     columnFilters: columnFiltersConfig,
     reorderableColumns: reorderableColumnsConfig,
     resizableColumns: resizableColumnsConfig,
+    responsiveMode: responsiveModeConfig,
     groupBy: groupByConfig,
     savedViews: savedViewsConfig,
     infiniteScroll: infiniteScrollConfig,
     treeData: treeDataConfig,
     expandable: expandableConfig,
-  } = options;
+    inlineEditingEnabled,
+    undoRedo: undoRedoConfig,
+  } = resolvedFeatures;
+
+  const effectiveOnCellEdit = inlineEditingEnabled ? onCellEdit : undefined;
 
   // 1. Resolve Columns
   const resolvedColumns = useMemo(() => {
@@ -94,10 +144,21 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     });
   }, [directData, rawColumns, autoColumns]);
 
-  const sharedStorageKey =
-    typeof columnVisibilityConfig === "object" && columnVisibilityConfig !== null
-      ? columnVisibilityConfig.storageKey
-      : undefined;
+  const sharedStorageKey = useMemo(() => {
+    if (typeof columnVisibilityConfig === "object" && columnVisibilityConfig !== null && columnVisibilityConfig.storageKey) {
+      return columnVisibilityConfig.storageKey;
+    }
+    if (typeof reorderableColumnsConfig === "object" && reorderableColumnsConfig !== null && reorderableColumnsConfig.storageKey) {
+      return reorderableColumnsConfig.storageKey;
+    }
+    if (typeof resizableColumnsConfig === "object" && resizableColumnsConfig !== null && resizableColumnsConfig.storageKey) {
+      return resizableColumnsConfig.storageKey;
+    }
+    if (typeof savedViewsConfig === "object" && savedViewsConfig !== null && savedViewsConfig.storageKey) {
+      return savedViewsConfig.storageKey;
+    }
+    return undefined;
+  }, [columnVisibilityConfig, reorderableColumnsConfig, resizableColumnsConfig, savedViewsConfig]);
 
   const columnOrder = useAnyTableColumnOrder<TData>({
     columns: resolvedColumns,
@@ -108,10 +169,15 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
   const columnVisibility = useAnyTableColumnVisibility<TData>({
     columns: columnOrder.orderedColumns,
     config: columnVisibilityConfig,
+    fallbackStorageKey: sharedStorageKey,
   });
 
   const columnFilters = useAnyTableColumnFilters({
     config: columnFiltersConfig,
+  });
+
+  const responsive = useAnyTableResponsive<TData>({
+    config: responsiveModeConfig,
   });
 
   // 2. Resolve Row Key
@@ -152,6 +218,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     setSorting,
     setMultiSorting,
     resetSorting,
+    sortingConfig,
   } = useAnyTableSorting({ config: sorting });
 
   // 5. Pagination State
@@ -197,6 +264,16 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       ? String(treeDataConfig.childrenKey)
       : "children";
 
+  const resolvedPaginationConfig = useMemo(() => {
+    if (isInfiniteScroll) return false;
+    return pagination;
+  }, [isInfiniteScroll, pagination]);
+
+  const paginationObjConfig =
+    typeof resolvedPaginationConfig === "object" && resolvedPaginationConfig !== null
+      ? resolvedPaginationConfig
+      : undefined;
+
   // 6. Data Orchestration
   const {
     rows,
@@ -215,13 +292,17 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     api,
     columns: resolvedColumns,
     searchQuery: debouncedSearch,
+    searchConfig,
+    sortingConfig,
     columnFilters: columnFilters.debouncedActiveFilters,
+    columnFiltersMode: columnFilters.mode,
     sortBy,
     sortOrder,
     sorts,
     page: activePage,
     pageSize: activePageSize,
     paginationEnabled: isInfiniteScroll ? false : paginationEnabled,
+    paginationConfig: paginationObjConfig,
     manualLoading,
     infiniteScroll: isInfiniteScroll,
     infinitePageSize,
@@ -240,9 +321,11 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     rowKeyResolver,
   });
 
+  const activeRows = tree.enabled ? tree.flatVisibleRows : rows;
+
   const grouping = useAnyTableGrouping<TData>({
     groupBy: groupByConfig,
-    rows: tree.enabled ? tree.flatVisibleRows : rows,
+    rows: activeRows,
   });
 
   const savedViews = useAnyTableSavedViews({
@@ -252,7 +335,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
 
   const columnResizing = useAnyTableColumnResizing<TData>({
     columns: columnOrder.orderedColumns,
-    rows,
+    rows: activeRows,
     config: resizableColumnsConfig,
     fallbackStorageKey: sharedStorageKey,
   });
@@ -261,6 +344,12 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     config: expandableConfig,
     rows,
     rowKeyResolver,
+  });
+
+  const editHistory = useAnyTableEditHistory<TData>({
+    rows: activeRows,
+    onCellEdit: effectiveOnCellEdit,
+    config: undoRedoConfig,
   });
 
   const {
@@ -274,13 +363,97 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     resetPagination,
     getPageWindow,
   } = useAnyTablePagination({
-    config: pagination,
+    config: resolvedPaginationConfig,
     totalRecords,
     onPageChange: (newPage, newPageSize) => {
       setActivePage(newPage);
       setActivePageSize(newPageSize);
     },
   });
+
+  // Reset pagination to page 1 when search or column filters change (skip initial mount)
+  const setPageRef = useRef(setPage);
+  setPageRef.current = setPage;
+  const debouncedFiltersJson = useMemo(
+    () => JSON.stringify(columnFilters.debouncedActiveFilters),
+    [columnFilters.debouncedActiveFilters]
+  );
+  const isFirstFilterMountRef = useRef(true);
+  useEffect(() => {
+    if (isFirstFilterMountRef.current) {
+      isFirstFilterMountRef.current = false;
+      return;
+    }
+    setActivePage(1);
+    setPageRef.current(1);
+  }, [debouncedSearch, debouncedFiltersJson]);
+
+  // Saved views apply & snapshot helpers (matching AnyTable.tsx)
+  const applyView = useCallback(
+    (viewId: string | null) => {
+      const target = savedViews.resolveView(viewId);
+      if (!target) {
+        clearSearch();
+        columnFilters.clearColumnFilters();
+        resetSorting();
+        columnVisibility.resetColumnVisibility();
+        columnOrder.resetColumnOrder();
+        grouping.setGroupBy(null);
+        return;
+      }
+      const st = target.state;
+      setSearch(st.search ?? "");
+      columnFilters.setAllColumnFilters(st.filters ?? {});
+      if (st.sorts) {
+        setMultiSorting(st.sorts);
+      } else {
+        resetSorting();
+      }
+      if (st.hiddenColumns) {
+        columnVisibility.setHiddenColumns(st.hiddenColumns);
+      }
+      if (st.columnOrder && st.columnOrder.length > 0) {
+        columnOrder.setColumnOrder(st.columnOrder);
+      }
+      if (st.groupBy !== undefined) {
+        grouping.setGroupBy(st.groupBy);
+      }
+    },
+    [savedViews, clearSearch, columnFilters, resetSorting, columnVisibility, columnOrder, grouping, setSearch, setMultiSorting]
+  );
+
+  const saveCurrentView = useCallback(
+    (name: string) => {
+      return savedViews.saveView(name, {
+        search: searchQuery,
+        filters: columnFilters.debouncedActiveFilters,
+        sorts,
+        hiddenColumns: columnVisibility.hiddenColumnKeys,
+        columnOrder: columnOrder.columnOrder,
+        columnWidths: columnResizing.columnWidths,
+        groupBy: grouping.groupByKey,
+      });
+    },
+    [
+      savedViews,
+      searchQuery,
+      columnFilters.debouncedActiveFilters,
+      sorts,
+      columnVisibility.hiddenColumnKeys,
+      columnOrder.columnOrder,
+      columnResizing.columnWidths,
+      grouping.groupByKey,
+    ]
+  );
+
+  const appliedDefaultViewRef = useRef(false);
+  useEffect(() => {
+    if (appliedDefaultViewRef.current) return;
+    if (savedViews.enabled && savedViews.defaultViewId) {
+      appliedDefaultViewRef.current = true;
+      applyView(savedViews.defaultViewId);
+    }
+  }, [savedViews.enabled, savedViews.defaultViewId, applyView]);
 
   // 7. Selection Hook
   const {
@@ -292,7 +465,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     allSelected,
     isIndeterminate,
   } = useAnyTableSelection<TData>({
-    rows,
+    rows: activeRows,
     rowKeyResolver,
     onSelectionChange,
   });
@@ -386,56 +559,38 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       if (exportConfig.fetchAllRows) {
         setIsExporting(true);
         try {
+          const paramNames = api?.paramNames || {};
+          const pageKey = paramNames.pageParam || paginationObjConfig?.pageParam || "page";
+          const pageSizeKey = paramNames.pageSizeParam || paginationObjConfig?.pageSizeParam || "limit";
+          const searchKey = paramNames.searchParam || searchConfig.param || "q";
+          const sortByKey = paramNames.sortByParam || sortingConfig.sortByParam || "sortBy";
+          const sortOrderKey = paramNames.sortOrderParam || sortingConfig.sortOrderParam || "sortOrder";
+          const sortsKey = paramNames.sortsParam || sortingConfig.sortsParam || "sorts";
+          const filtersKey = paramNames.filtersParam || "filters";
+          const hasFilters =
+            columnFilters.mode !== "client" &&
+            Object.keys(columnFilters.debouncedActiveFilters).length > 0;
+          const sendSearch = searchConfig.mode !== "client" && Boolean(searchQuery);
+          const sendSort = sortingConfig.mode !== "client";
+
+          const fetchParams: ApiFetcherParams = {
+            [pageKey]: 1,
+            [pageSizeKey]: totalRecords || 999999,
+            page: 1,
+            pageSize: totalRecords || 999999,
+            ...(sendSearch ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
+            ...(sendSort && sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
+            ...(sendSort && sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
+            ...(sendSort && sorts.length > 0 ? { [sortsKey]: sorts, sorts } : {}),
+            ...(hasFilters ? { [filtersKey]: columnFilters.debouncedActiveFilters, filters: columnFilters.debouncedActiveFilters } : {}),
+            ...(api?.params || {}),
+            all: true,
+          };
+
           let rowsToExport: TData[] = [];
           if (typeof exportConfig.fetchAllRows === "function") {
-            const paramNames = api?.paramNames || {};
-            const pageKey = paramNames.pageParam || "page";
-            const pageSizeKey = paramNames.pageSizeParam || "limit";
-            const searchKey = paramNames.searchParam || "q";
-            const sortByKey = paramNames.sortByParam || "sortBy";
-            const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
-            const sortsKey = paramNames.sortsParam || "sorts";
-            const filtersKey = paramNames.filtersParam || "filters";
-            const hasFilters = Object.keys(columnFilters.debouncedActiveFilters).length > 0;
-
-            const fetchParams: ApiFetcherParams = {
-              [pageKey]: 1,
-              [pageSizeKey]: totalRecords || 999999,
-              page: 1,
-              pageSize: totalRecords || 999999,
-              ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
-              ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
-              ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
-              ...(sorts.length > 0 ? { [sortsKey]: sorts, sorts } : {}),
-              ...(hasFilters ? { [filtersKey]: columnFilters.debouncedActiveFilters, filters: columnFilters.debouncedActiveFilters } : {}),
-              ...(api?.params || {}),
-              all: true,
-            };
             rowsToExport = await exportConfig.fetchAllRows(fetchParams);
           } else if (exportConfig.fetchAllRows === true && api?.fetcher) {
-            const paramNames = api.paramNames || {};
-            const pageKey = paramNames.pageParam || "page";
-            const pageSizeKey = paramNames.pageSizeParam || "limit";
-            const searchKey = paramNames.searchParam || "q";
-            const sortByKey = paramNames.sortByParam || "sortBy";
-            const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
-            const sortsKey = paramNames.sortsParam || "sorts";
-            const filtersKey = paramNames.filtersParam || "filters";
-            const hasFilters = Object.keys(columnFilters.debouncedActiveFilters).length > 0;
-
-            const fetchParams: ApiFetcherParams = {
-              [pageKey]: 1,
-              [pageSizeKey]: totalRecords || 999999,
-              page: 1,
-              pageSize: totalRecords || 999999,
-              ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
-              ...(sortBy ? { [sortByKey]: sortBy, sortBy } : {}),
-              ...(sortOrder ? { [sortOrderKey]: sortOrder, sortOrder } : {}),
-              ...(sorts.length > 0 ? { [sortsKey]: sorts, sorts } : {}),
-              ...(hasFilters ? { [filtersKey]: columnFilters.debouncedActiveFilters, filters: columnFilters.debouncedActiveFilters } : {}),
-              ...(api.params || {}),
-              all: true,
-            };
             const rawResult = await api.fetcher(fetchParams);
             const normalized = normalizeApiResponse<TData>(rawResult, api, fetchParams);
             rowsToExport = normalized.data;
@@ -458,10 +613,19 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       exportable,
       isServerMode,
       searchQuery,
+      searchConfig.param,
+      searchConfig.mode,
       sortBy,
       sortOrder,
       sorts,
+      sortingConfig.sortByParam,
+      sortingConfig.sortOrderParam,
+      sortingConfig.sortsParam,
+      sortingConfig.mode,
       columnFilters.debouncedActiveFilters,
+      columnFilters.mode,
+      paginationObjConfig?.pageParam,
+      paginationObjConfig?.pageSizeParam,
       columnVisibility.visibleColumns,
       api,
       rows,
@@ -537,8 +701,14 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
     columnOrder,
     columnResizing,
     grouping,
-    savedViews,
+    savedViews: {
+      ...savedViews,
+      applyView,
+      saveCurrentView,
+    },
     tree,
+    editHistory,
+    responsive,
     infiniteScroll: {
       enabled: isInfiniteScroll,
       hasMore,
@@ -547,6 +717,7 @@ export function useAnyTable<TData = any>(options: UseAnyTableOptions<TData> = {}
       loadMore,
     },
     expandable,
+    features: resolvedFeatures,
     exportData,
     printData: (title?: string) =>
       printTableData(

@@ -1,6 +1,12 @@
 import { SortDirection, SortItem } from "../types/column.types";
 import { getNestedValue } from "./objectUtils";
 
+// Module-level reusable Intl.Collator avoids creating millions of collator instances during large sorts
+const NATURAL_COLLATOR = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
 /**
  * Compares two rows by a single column key and direction.
  * Places null/undefined values consistently at the end in both asc and desc orders.
@@ -52,14 +58,11 @@ export function compareSingleColumn<TData = any>(
   ) {
     comparison = new Date(valA).getTime() - new Date(valB).getTime();
   }
-  // 6. Generic Strings (locale aware & natural numeric comparison)
+  // 6. Generic Strings (reused Intl.Collator for natural numeric & case-insensitive sorting)
   else {
     const strA = String(valA);
     const strB = String(valB);
-    comparison = strA.localeCompare(strB, undefined, {
-      numeric: true,
-      sensitivity: "base",
-    });
+    comparison = NATURAL_COLLATOR.compare(strA, strB);
   }
 
   return sortOrder === "desc" ? -comparison : comparison;

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { ColumnDef } from "../types/column.types";
 import { useAnyTableTheme } from "../theme/themeContext";
 import { TableMessages, enMessages } from "../i18n";
@@ -16,7 +16,7 @@ export interface TableFooterProps<TData = any> {
   messages?: TableMessages;
 }
 
-export function TableFooter<TData = any>({
+function TableFooterInner<TData = any>({
   columns,
   rows,
   hasExpandable = false,
@@ -30,7 +30,17 @@ export function TableFooter<TData = any>({
   const theme = useAnyTableTheme();
   const isRtl = dir === "rtl";
 
-  const hasAnySummary = columns.some((col) => Boolean(col.summary));
+  const hasAnySummary = useMemo(
+    () => columns.some((col) => Boolean(col.summary)),
+    [columns]
+  );
+
+  // Memoize potentially heavy 100k-row summary calculations so scroll frames never re-aggregate
+  const summaryResults = useMemo(() => {
+    if (!hasAnySummary || rows.length === 0) return [];
+    return columns.map((col) => computeColumnSummaryValue(col, rows, messages));
+  }, [hasAnySummary, columns, rows, messages]);
+
   if (!hasAnySummary || rows.length === 0) {
     return null;
   }
@@ -67,7 +77,7 @@ export function TableFooter<TData = any>({
               : undefined,
           };
 
-          const computed = computeColumnSummaryValue(col, rows, messages);
+          const computed = summaryResults[idx];
           let content: React.ReactNode = null;
 
           if (computed) {
@@ -122,3 +132,5 @@ export function TableFooter<TData = any>({
     </tfoot>
   );
 }
+
+export const TableFooter = React.memo(TableFooterInner) as typeof TableFooterInner;

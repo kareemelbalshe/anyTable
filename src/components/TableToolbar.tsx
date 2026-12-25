@@ -52,7 +52,7 @@ export interface TableToolbarProps {
   refresh?: () => Promise<void>;
 }
 
-export function TableToolbar({
+function TableToolbarInner({
   displayTitle,
   subtitle,
   isSearchEnabled,
@@ -645,3 +645,5 @@ export function TableToolbar({
     </div>
   );
 }
+
+export const TableToolbar = React.memo(TableToolbarInner);

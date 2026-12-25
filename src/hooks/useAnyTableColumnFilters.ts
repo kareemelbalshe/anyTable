@@ -29,26 +29,30 @@ export function useAnyTableColumnFilters({
   const [debouncedFilters, setDebouncedFilters] = useState<Record<string, any>>(
     () => cleanActiveFilters(filtersConfig.defaultFilters || {})
   );
+  const defaultOpen =
+    typeof config === "object" && config !== null ? config.defaultOpen : undefined;
+
   const [isFilterRowOpen, setIsFilterRowOpen] = useState<boolean>(() => {
-    if (typeof config === "object" && config !== null && config.defaultOpen !== undefined) {
-      return config.defaultOpen;
+    if (defaultOpen !== undefined) {
+      return defaultOpen;
     }
     return Boolean(config);
   });
 
+  const prevEnabledRef = useRef<boolean>(enabled);
   useEffect(() => {
     if (!enabled) {
-      setIsFilterRowOpen(false);
-    } else if (
-      typeof config === "object" &&
-      config !== null &&
-      config.defaultOpen !== undefined
-    ) {
-      setIsFilterRowOpen(config.defaultOpen);
-    } else {
-      setIsFilterRowOpen(true);
+      if (prevEnabledRef.current) {
+        prevEnabledRef.current = false;
+        setIsFilterRowOpen(false);
+      }
+      return;
     }
-  }, [enabled, config]);
+    if (!prevEnabledRef.current) {
+      prevEnabledRef.current = true;
+      setIsFilterRowOpen(defaultOpen ?? true);
+    }
+  }, [enabled, defaultOpen]);
 
   const onFilterChangeRef = useRef(filtersConfig.onFilterChange);
   onFilterChangeRef.current = filtersConfig.onFilterChange;

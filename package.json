@@ -1,6 +1,6 @@
 {
   "name": "@kareemelbalshe/any-table",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Zero-config, zero-dependency smart data table for React (16.8+ to 19+) with 100k+ DOM virtualization, 3-tier REST API auto-detection, row grouping, saved views, infinite scroll/cursor pagination, tree data, keyboard navigation, styled Excel (.xls) & print view, undo/redo inline editing, custom slots, column reordering, multi-sort, responsive mobile cards, and first-class RTL & Arabic.",
   "keywords": [
     "react",
@@ -51,6 +51,9 @@
   "author": "Kareem Elbalshe",
   "license": "MIT",
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -63,6 +66,46 @@
       "require": {
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
+      }
+    },
+    "./lite": {
+      "import": {
+        "types": "./dist/entries/lite.d.ts",
+        "default": "./dist/lite.js"
+      },
+      "require": {
+        "types": "./dist/entries/lite.d.cts",
+        "default": "./dist/lite.cjs"
+      }
+    },
+    "./headless": {
+      "import": {
+        "types": "./dist/entries/headless.d.ts",
+        "default": "./dist/headless.js"
+      },
+      "require": {
+        "types": "./dist/entries/headless.d.cts",
+        "default": "./dist/headless.cjs"
+      }
+    },
+    "./export": {
+      "import": {
+        "types": "./dist/entries/export.d.ts",
+        "default": "./dist/export.js"
+      },
+      "require": {
+        "types": "./dist/entries/export.d.cts",
+        "default": "./dist/export.cjs"
+      }
+    },
+    "./adapters": {
+      "import": {
+        "types": "./dist/entries/adapters.d.ts",
+        "default": "./dist/adapters.js"
+      },
+      "require": {
+        "types": "./dist/entries/adapters.d.cts",
+        "default": "./dist/adapters.cjs"
       }
     },
     "./style.css": "./dist/style.css",

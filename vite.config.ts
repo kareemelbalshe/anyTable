@@ -71,6 +71,13 @@ export default defineConfig(({ mode }) => {
                 if (existsSync(indexDts)) {
                   copyFileSync(indexDts, indexDcts);
                 }
+                for (const entryName of ["lite", "headless", "export", "adapters"]) {
+                  const entryDts = resolve(distDir, "entries", `${entryName}.d.ts`);
+                  const entryDcts = resolve(distDir, "entries", `${entryName}.d.cts`);
+                  if (existsSync(entryDts)) {
+                    copyFileSync(entryDts, entryDcts);
+                  }
+                }
               },
             }),
           ]
@@ -80,28 +87,44 @@ export default defineConfig(({ mode }) => {
       outDir: isDemo ? "dist-demo" : "dist",
       lib: isLibrary
         ? {
-            entry: resolve(__dirname, "src/index.ts"),
-            name: "AnyTable",
+            entry: {
+              index: resolve(__dirname, "src/index.ts"),
+              lite: resolve(__dirname, "src/entries/lite.ts"),
+              headless: resolve(__dirname, "src/entries/headless.ts"),
+              export: resolve(__dirname, "src/entries/export.ts"),
+              adapters: resolve(__dirname, "src/entries/adapters.ts"),
+            },
             formats: ["es", "cjs"],
-            fileName: (format) => `index.${format === "es" ? "js" : "cjs"}`,
+            fileName: (format, entryName) =>
+              `${entryName}.${format === "es" ? "js" : "cjs"}`,
             cssFileName: "style",
           }
         : undefined,
       rollupOptions: isLibrary
         ? {
             external: ["react", "react-dom", "react/jsx-runtime"],
-            output: {
-              exports: "named",
-              globals: {
-                react: "React",
-                "react-dom": "ReactDOM",
-                "react/jsx-runtime": "jsxRuntime",
+            output: [
+              {
+                format: "es",
+                exports: "named",
+                entryFileNames: "[name].js",
+                chunkFileNames: "chunks/[name]-[hash].js",
+                assetFileNames: (assetInfo) => {
+                  if (assetInfo.name === "style.css") return "style.css";
+                  return assetInfo.name || "asset";
+                },
               },
-              assetFileNames: (assetInfo) => {
-                if (assetInfo.name === "style.css") return "style.css";
-                return assetInfo.name || "asset";
+              {
+                format: "cjs",
+                exports: "named",
+                entryFileNames: "[name].cjs",
+                chunkFileNames: "chunks/[name]-[hash].cjs",
+                assetFileNames: (assetInfo) => {
+                  if (assetInfo.name === "style.css") return "style.css";
+                  return assetInfo.name || "asset";
+                },
               },
-            },
+            ],
           }
         : undefined,
       sourcemap: true,

@@ -71,16 +71,18 @@ export function useAnyTableSavedViews({
   );
 
   const [customViews, setCustomViews] = useState<TableSavedView[]>(() =>
-    readStoredViews(storageKey)
+    enabled ? readStoredViews(storageKey) : []
   );
+  const customViewsRef = useRef<TableSavedView[]>(customViews);
+  customViewsRef.current = customViews;
   const [activeViewId, setActiveViewId] = useState<string | null>(
-    () => viewsConfig.defaultViewId || null
+    () => (enabled ? viewsConfig.defaultViewId || null : null)
   );
 
   useEffect(() => {
-    if (!storageKey) return;
+    if (!enabled || !storageKey) return;
     setCustomViews(readStoredViews(storageKey));
-  }, [storageKey]);
+  }, [enabled, storageKey]);
 
   const views = useMemo<TableSavedView[]>(
     () => [...presets, ...customViews],
@@ -110,12 +112,11 @@ export function useAnyTableSavedViews({
         },
       };
 
-      setCustomViews((prev) => {
-        const next = [...prev, newView];
-        writeStoredViews(storageKey, next);
-        configRef.current.onViewsChange?.([...presets, ...next]);
-        return next;
-      });
+      const next = [...customViewsRef.current, newView];
+      customViewsRef.current = next;
+      setCustomViews(next);
+      writeStoredViews(storageKey, next);
+      configRef.current.onViewsChange?.([...presets, ...next]);
       setActiveViewId(newView.id);
       configRef.current.onViewChange?.(newView);
       return newView;
@@ -125,12 +126,11 @@ export function useAnyTableSavedViews({
 
   const deleteView = useCallback(
     (viewId: string) => {
-      setCustomViews((prev) => {
-        const next = prev.filter((v) => v.id !== viewId);
-        writeStoredViews(storageKey, next);
-        configRef.current.onViewsChange?.([...presets, ...next]);
-        return next;
-      });
+      const next = customViewsRef.current.filter((v) => v.id !== viewId);
+      customViewsRef.current = next;
+      setCustomViews(next);
+      writeStoredViews(storageKey, next);
+      configRef.current.onViewsChange?.([...presets, ...next]);
       setActiveViewId((curr) => (curr === viewId ? null : curr));
     },
     [storageKey, presets]

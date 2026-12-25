@@ -7,6 +7,8 @@ export interface UseAnyTableVirtualizerParams {
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   onReachEnd?: () => void;
   reachEndThreshold?: number;
+  estimateRowHeight?: (index: number) => number;
+  heightVersion?: string | number;
 }
 
 export interface UseAnyTableVirtualizerReturn {
@@ -22,12 +24,33 @@ export interface UseAnyTableVirtualizerReturn {
   sliceRows: <T>(rows: T[]) => T[];
 }
 
+/**
+ * Binary search over prefix-sum offsets array (length = totalCount + 1)
+ * to find the row index containing a given scroll offset in O(log N).
+ */
+function findIndexAtOffset(offsets: Float64Array, targetOffset: number, totalCount: number): number {
+  if (targetOffset <= 0 || totalCount <= 0) return 0;
+  let low = 0;
+  let high = totalCount - 1;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (offsets[mid + 1] <= targetOffset) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
 export function useAnyTableVirtualizer({
   config,
   totalCount,
   scrollContainerRef,
   onReachEnd,
   reachEndThreshold = 150,
+  estimateRowHeight,
+  heightVersion = 0,
 }: UseAnyTableVirtualizerParams): UseAnyTableVirtualizerReturn {
   const virtualConfig = useMemo<VirtualizedConfig>(() => {
     if (typeof config === "object" && config !== null) {
@@ -36,6 +59,8 @@ export function useAnyTableVirtualizer({
         rowHeight: config.rowHeight ?? 48,
         maxHeight: config.maxHeight ?? 520,
         overscan: config.overscan ?? 10,
+        expandedRowHeight: config.expandedRowHeight,
+        estimateRowHeight: config.estimateRowHeight,
       };
     }
     return {
@@ -50,6 +75,7 @@ export function useAnyTableVirtualizer({
   const rowHeight = virtualConfig.rowHeight || 48;
   const maxHeight = virtualConfig.maxHeight || 520;
   const overscan = virtualConfig.overscan ?? 10;
+  const activeEstimator = virtualConfig.estimateRowHeight ?? estimateRowHeight;
 
   const [scrollTop, setScrollTop] = useState<number>(0);
   const [containerHeight, setContainerHeight] = useState<number>(
@@ -69,7 +95,6 @@ export function useAnyTableVirtualizer({
     const el = scrollContainerRef.current;
     if (!el) return;
 
-    // Initial measurement
     if (el.clientHeight > 0) {
       setContainerHeight(el.clientHeight);
     }
@@ -94,7 +119,6 @@ export function useAnyTableVirtualizer({
 
     el.addEventListener("scroll", handleScroll, { passive: true });
 
-    // Optional ResizeObserver for adaptive container sizing
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
@@ -119,8 +143,17 @@ export function useAnyTableVirtualizer({
     };
   }, [isVirtualized, scrollContainerRef]);
 
-  // Windowing calculations
-  const totalHeight = totalCount * rowHeight;
+  // Prefix-sum offsets array ONLY when a variable height estimator is provided (O(1) fixed path otherwise!)
+  const offsets = useMemo<Float64Array | null>(() => {
+    if (!isVirtualized || !activeEstimator || totalCount <= 0) return null;
+    const arr = new Float64Array(totalCount + 1);
+    for (let i = 0; i < totalCount; i++) {
+      arr[i + 1] = arr[i] + Math.max(1, activeEstimator(i));
+    }
+    return arr;
+  }, [isVirtualized, totalCount, activeEstimator, heightVersion]);
+
+  const totalHeight = offsets ? offsets[totalCount] : totalCount * rowHeight;
 
   const { startIndex, endIndex, paddingTop, paddingBottom } = useMemo(() => {
     if (!isVirtualized || totalCount === 0) {
@@ -132,12 +165,26 @@ export function useAnyTableVirtualizer({
       };
     }
 
+    if (offsets) {
+      const rawStart = findIndexAtOffset(offsets, scrollTop, totalCount);
+      const rawEnd = findIndexAtOffset(offsets, scrollTop + containerHeight, totalCount);
+      const start = Math.max(0, rawStart - overscan);
+      const end = Math.min(totalCount - 1, rawEnd + overscan);
+      const top = offsets[start];
+      const bottom = Math.max(0, totalHeight - offsets[end + 1]);
+      return {
+        startIndex: start,
+        endIndex: end,
+        paddingTop: top,
+        paddingBottom: bottom,
+      };
+    }
+
+    // Fixed rowHeight O(1) fast path
     const rawStart = Math.floor(scrollTop / rowHeight);
     const visibleCount = Math.ceil(containerHeight / rowHeight);
-
     const start = Math.max(0, rawStart - overscan);
     const end = Math.min(totalCount - 1, rawStart + visibleCount + overscan);
-
     const top = start * rowHeight;
     const bottom = Math.max(0, (totalCount - 1 - end) * rowHeight);
 
@@ -147,15 +194,19 @@ export function useAnyTableVirtualizer({
       paddingTop: top,
       paddingBottom: bottom,
     };
-  }, [isVirtualized, totalCount, rowHeight, scrollTop, containerHeight, overscan]);
+  }, [isVirtualized, totalCount, rowHeight, scrollTop, containerHeight, overscan, offsets, totalHeight]);
 
-  // Programmatic scrollToIndex
+  // Programmatic scrollToIndex (supports both fixed and variable row heights)
   const scrollToIndex = useCallback(
     (index: number, align: "start" | "center" | "end" | "auto" = "auto") => {
       const el = scrollContainerRef.current;
       if (!el) return;
 
-      const targetTop = index * rowHeight;
+      const clampedIndex = Math.max(0, Math.min(index, Math.max(0, totalCount - 1)));
+      const targetTop = offsets ? offsets[clampedIndex] : clampedIndex * rowHeight;
+      const itemHeight = offsets
+        ? offsets[clampedIndex + 1] - offsets[clampedIndex]
+        : rowHeight;
       const currentScrollTop = el.scrollTop;
       const clientH = el.clientHeight || (typeof maxHeight === "number" ? maxHeight : 520);
 
@@ -164,21 +215,20 @@ export function useAnyTableVirtualizer({
       if (align === "start") {
         nextScrollTop = targetTop;
       } else if (align === "end") {
-        nextScrollTop = targetTop - clientH + rowHeight;
+        nextScrollTop = targetTop - clientH + itemHeight;
       } else if (align === "center") {
-        nextScrollTop = targetTop - clientH / 2 + rowHeight / 2;
+        nextScrollTop = targetTop - clientH / 2 + itemHeight / 2;
       } else {
-        // Auto
         if (targetTop < currentScrollTop) {
           nextScrollTop = targetTop;
-        } else if (targetTop + rowHeight > currentScrollTop + clientH) {
-          nextScrollTop = targetTop - clientH + rowHeight;
+        } else if (targetTop + itemHeight > currentScrollTop + clientH) {
+          nextScrollTop = targetTop - clientH + itemHeight;
         } else {
-          return; // already fully visible
+          return;
         }
       }
 
-      const clampedTop = Math.max(0, Math.min(nextScrollTop, totalHeight - clientH));
+      const clampedTop = Math.max(0, Math.min(nextScrollTop, Math.max(0, totalHeight - clientH)));
 
       if (typeof el.scrollTo === "function") {
         el.scrollTo({
@@ -189,7 +239,7 @@ export function useAnyTableVirtualizer({
         el.scrollTop = clampedTop;
       }
     },
-    [rowHeight, maxHeight, totalHeight, scrollContainerRef]
+    [offsets, totalCount, rowHeight, maxHeight, totalHeight, scrollContainerRef]
   );
 
   const sliceRows = useCallback(

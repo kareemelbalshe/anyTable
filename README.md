@@ -52,6 +52,7 @@ Building table grids in React is notoriously painful: either you write 100+ line
 - [🌍 First-Class RTL & Internationalization (Arabic & English)](#-first-class-rtl--internationalization-arabic--english)
 - [📌 Column Pinning & Interactive Resizing](#-column-pinning--interactive-resizing)
 - [🆕 v1.4.0 Enterprise Features (Filters, Visibility, Expandable Rows, Inline Edit, Bulk Actions & Summary)](#-v140-enterprise-features)
+- [🎛️ Modular Feature Selection (Choose Only What Your System Needs)](#️-modular-feature-selection-choose-only-what-your-system-needs)
 - [🧩 Standalone Headless Hook (`useAnyTable`)](#-standalone-headless-hook-useanytable)
 - [🎯 Row Actions & Instant PATCH Switches](#-row-actions--instant-patch-switches)
 - [🛠️ Column Types & Smart Renderers](#️-column-types--smart-renderers)
@@ -2202,6 +2203,241 @@ Display batch action buttons whenever rows are selected, plus automatic footer a
 To connect **all AnyTable features** (Search, Per-Column Filters with `>=`/`<=`, Multi-Column Sorting `sorts[]`, Cursor Infinite Scroll, Full Server Export/Print, Inline Edit + Undo/Redo, Bulk Actions, Saved Views, and Lazy Tree Data) smoothly with your backend, share the complete copy-pasteable contract guide (with **Express/Prisma, NestJS, Laravel, and ASP.NET Core** examples) with your backend team:
 
 👉 **[Read `BACKEND_API_GUIDE.md` →](./BACKEND_API_GUIDE.md)**
+
+---
+
+## 🎛️ Modular Feature Selection (Choose Only What Your System Needs)
+
+Not every project needs every enterprise feature. **AnyTable** lets you pick **only the exact classic & v2.0 features your system requires** — per table, per subtree (`AnyTableConfigProvider`), or via a reusable factory (`createAnyTable`) — with **100% backward compatibility** (`standard` is the default) and **zero wasted `localStorage` reads** for disabled features.
+
+### 1. System Presets (`featurePreset`)
+
+Use a single prop tailored to your application type *(note: `featurePreset` controls features, while `preset` controls visual themes)*:
+
+| Preset | Toolbar | Header | Search | Sorting | Multi-Sort | Pagination | Selection | Actions | Summary | Export | Filters & Visibility | Resizing & Reorder | Mobile Cards | Print & Views | Keyboard & Undo/Redo |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`bare`** *(or `features={false}`)* | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **`minimal`** | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **`basic`** | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| **`standard`** *(default)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | Undo/Redo* |
+| **`crud`** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | CSV | ✅ | ❌ | ✅ | ❌ | Undo/Redo* |
+| **`analytics`** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | CSV/XLS/JSON | ✅ | ✅ | ❌ | ✅ | Undo/Redo* |
+| **`enterprise`** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | CSV/XLS/JSON | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+*\*`undoRedo` and `inlineEditing` only activate when you also pass `onCellEdit`.*
+
+### 2. Complete A-la-Carte Feature Matrix (`features={{ ... }}`)
+
+| Feature Key (`features.<key>`) | Direct Prop Equivalent | Category | Default (`standard`) | Purpose |
+| :--- | :--- | :--- | :---: | :--- |
+| `toolbar` | `showToolbar` | Core | `true` | Top toolbar (title, search, actions, buttons) |
+| `header` | `showHeader` | Core | `true` | Table `<thead>` header row |
+| `search` | `search` | Core | `true` | Global debounced search input & filtering |
+| `sorting` | `sorting` | Core | `true` | Column header sorting |
+| `multiSort` | `sorting={{ multi }}` | v2.0 | `true` | `Shift + Click` multi-column sorting |
+| `pagination` | `pagination` | Core | `true` | Client/server page controls |
+| `selection` | `selectable` | Core | `false` | Row selection checkboxes |
+| `actions` | `actions` (gate) | Core | `true` | Row action buttons & switches (`false` hides even if passed) |
+| `export` | `exportable` | Core/v2.0 | `false` | CSV, JSON, and styled Excel `.xls` export |
+| `virtualization` | `virtualized` | Core | `false` | 60fps DOM windowing for 100k+ rows |
+| `columnResizing` | `resizableColumns` | Core/v2.0 | `false` | Persistent resizing + double-click auto-fit |
+| `autoColumns` | `autoColumns` | Core | `true` | Automatic column inference from row objects |
+| `columnVisibility` | `columnVisibility` | v1.4 | `false` | Column show/hide dropdown + `localStorage` |
+| `columnFilters` | `columnFilters` | v1.4 | `false` | Smart per-column filter row (`>=`, `<=`, etc.) |
+| `expandable` | `expandable` (gate) | v1.4 | `false` | Expandable master-detail rows |
+| `inlineEditing` | `onCellEdit` (gate) | v1.4 | `true` | Inline double-click cell editing |
+| `bulkActions` | `bulkActions` (gate) | v1.4 | `true` | Contextual bulk actions bar on selection |
+| `summary` | `showSummary` | v1.4 | `true` | Footer aggregations (`sum`, `avg`, `count`, ...) |
+| `columnReordering` | `reorderableColumns` | v2.0 | `false` | Drag & drop header reordering |
+| `responsiveCards` | `responsiveMode` | v2.0 | `false` | Stacked card view on mobile viewports |
+| `grouping` | `groupBy` (gate) | v2.0 | `false` | Collapsible row grouping & subtotals |
+| `savedViews` | `savedViews` | v2.0 | `false` | Named saved filter/sort/column presets |
+| `infiniteScroll` | `infiniteScroll` | v2.0 | `false` | Cursor & page-based infinite scrolling |
+| `treeData` | `treeData` | v2.0 | `false` | Nested parent/child rows + lazy loading |
+| `keyboardNavigation` | `keyboardNavigation` | v2.0 | `false` | Arrow nav, `Ctrl+C` copy, `Space`, `Enter` |
+| `print` | `printable` | v2.0 | `false` | Formatted print preview report |
+| `undoRedo` | `undoRedo` | v2.0 | `true` | `Ctrl+Z` / `Ctrl+Y` inline edit rollback |
+
+### 3. Usage Examples
+
+#### A. Pick Exact Features for One Table
+```tsx
+<AnyTable
+  data={reports}
+  columns={columns}
+  featurePreset="minimal"
+  features={{
+    pagination: { defaultPageSize: 15 },
+    columnFilters: { defaultOpen: true },
+    print: true,
+    export: { excel: true },
+  }}
+/>
+```
+
+#### B. RBAC Permission Gating (Disable Even When Handlers Are Passed)
+```tsx
+const isViewer = user.role === "viewer";
+
+<AnyTable
+  data={orders}
+  columns={columns}
+  actions={rowActions}
+  onCellEdit={saveOrder}
+  bulkActions={orderBulkActions}
+  features={{
+    actions: !isViewer,
+    inlineEditing: !isViewer,
+    bulkActions: !isViewer,
+    export: user.canExport ? { csv: true, excel: true } : false,
+  }}
+/>
+```
+
+#### C. Configure an Entire System Once (`AnyTableConfigProvider`)
+```tsx
+import { AnyTableConfigProvider } from "@kareemelbalshe/any-table";
+
+export function App({ children }) {
+  return (
+    <AnyTableConfigProvider
+      featurePreset="crud"
+      features={{ print: true, keyboardNavigation: true }}
+      locale="ar"
+      dir="rtl"
+    >
+      {children}
+    </AnyTableConfigProvider>
+  );
+}
+```
+
+#### D. Build Reusable System Tables (`createAnyTable`)
+```tsx
+import { createAnyTable } from "@kareemelbalshe/any-table";
+
+// Minimal print-ready report table
+export const ReportTable = createAnyTable({
+  featurePreset: "analytics",
+  features: { inlineEditing: false, bulkActions: false },
+  bordered: false,
+});
+
+// Pure display table with zero chrome
+export const StaticTable = createAnyTable({
+  features: false,
+});
+```
+
+#### E. Resolution Precedence (Two-Category Rule)
+
+Layer order (lowest → highest): `standard` → `ConfigProvider.featurePreset` → `ConfigProvider.features` → `props.featurePreset` → `props.features` → direct behavioral props.
+
+| Category | Keys | Rule |
+| :--- | :--- | :--- |
+| **Behavioral Feature Props** | `search`, `sorting`, `pagination`, `selectable`, `exportable`, `virtualized`, `resizableColumns`, `reorderableColumns`, `responsiveMode`, `columnVisibility`, `columnFilters`, `savedViews`, `infiniteScroll`, `treeData`, `keyboardNavigation`, `printable`, `undoRedo`, `showToolbar`, `showHeader`, `showSummary`, `autoColumns` | Direct prop always wins (e.g. `<AnyTable features={false} search={true} />` turns search **on**). |
+| **RBAC / Handler-Driven Gates** | `actions`, `inlineEditing` (`onCellEdit`), `bulkActions`, `expandable`, `grouping` (`groupBy`) | Explicit `false` in `features` (global or local) or `bare` preset disables the feature **even if the handler/config prop is passed**. Re-enable locally with `features={{ <key>: true }}`. |
+
+> **Headless Hook:** `useAnyTable({ featurePreset, features, ... })` also honors `AnyTableConfigProvider` and exposes the resolved config on `table.features`.
+
+### 4. Tree-Shakeable Subpath Entry Points (Smaller Bundles)
+
+Runtime `features` and `featurePreset` disable execution, UI, and `localStorage` reads — and when you also want a **smaller JavaScript bundle** (thanks to `"sideEffects": ["**/*.css"]`), import only the subpath you need:
+
+| Import Path | Includes | CSS Included? | Raw / Gzipped Size |
+| :--- | :--- | :---: | :---: |
+| `@kareemelbalshe/any-table` | Full `<AnyTable />` + all v1.4/v2.0 suites + config provider & factory | Yes (`style.css`) | `267.7 KB` / **`67.4 KB` gzip** |
+| `@kareemelbalshe/any-table/lite` | Ultra-light `<AnyTableLite />` (core display, auto-columns, 3-tier API, search, sort, pagination, actions, RTL, theme) | No (import `style.css` separately) | `106.1 KB` / **`28.5 KB` gzip** (~58% smaller) |
+| `@kareemelbalshe/any-table/headless` | `useAnyTable()` + all modular hooks + `AnyTableConfigProvider` (zero UI) | No | `115.5 KB` / **`33.8 KB` gzip** |
+| `@kareemelbalshe/any-table/adapters` | Pure zero-React data/API adapters & column resolver | No | `25.6 KB` / **`8.5 KB` gzip** |
+| `@kareemelbalshe/any-table/export` | Standalone CSV / styled Excel `.xls` / JSON / Print engine | No | `16.1 KB` / **`6.3 KB` gzip** |
+
+```tsx
+// Ultra-light table (~58% smaller gzipped bundle than full suite)
+import AnyTableLite from "@kareemelbalshe/any-table/lite";
+import "@kareemelbalshe/any-table/style.css";
+
+// Zero-React standalone export or data adapters
+import { exportToExcel, generateCsvContent } from "@kareemelbalshe/any-table/export";
+import { sortRows, filterRowsBySearch } from "@kareemelbalshe/any-table/adapters";
+
+// Headless hooks only (build your own UI)
+import { useAnyTable } from "@kareemelbalshe/any-table/headless";
+```
+
+---
+
+### 🎛️ تخصيص الميزات حسب نوع السيستم — اختار اللي محتاجه فقط (Arabic Guide)
+
+مش لازم كل مشروع يشغل كل ميزات **AnyTable**! دلوقتي تقدر تختار **الميزات اللي محتاجها فقط** (سواء الميزات القديمة زي البحث والفرز والترقيم والـ Toolbar، أو الجديدة زي الفلاتر، التعديل المباشر، الـ Grouping، الـ Tree، والطباعة) بطريقتين:
+
+1. **بريسيت جاهز حسب نوع السيستم (`featurePreset`)**:
+   - **`bare` (أو `features={false}`):** جدول عرض فقط بدون شريط أدوات أو بحث أو ترقيم أو إجماليات **أو أزرار إجراءات** (تقدر تعيد تفعيل أي ميزة منهم لاحقاً بـ `features={{ actions: true }}`).
+   - **`minimal`:** شريط عنوان علوي + هيدر + أزرار إجراءات (بدون بحث أو ترقيم).
+   - **`basic`:** ترقيم + فرز بعمود واحد فقط (بدون `Shift+Click` أو بحث).
+   - **`standard` (الافتراضي):** نفس تجربة AnyTable الكاملة والمتوافقة 100% مع الكود القديم.
+   - **`crud`:** مثالي للوحات التحكم (بحث + فلاتر + تحديد + تصدير CSV + إخفاء أعمدة + بطاقات موبايل).
+   - **`analytics`:** مثالي للتقارير (فلاتر + إخفاء وتحجيم وترتيب أعمدة + Excel `.xls` + طباعة + Saved Views + إجماليات).
+   - **`enterprise`:** كل الميزات معاً (Analytics + Selection + Keyboard Nav + Undo/Redo + Mobile Cards).
+
+2. **تخصيص يدوي لكل ميزة (`features={{ ... }}`)** — ومعاه **حماية الصلاحيات (RBAC)**:
+   ```tsx
+   // مثال 1: جدول تقارير خفيف في نظام عيادة (بدون تعديل أو إجراءات)
+   <AnyTable
+     data={appointments}
+     columns={columns}
+     featurePreset="minimal"
+     features={{
+       pagination: { defaultPageSize: 20 },
+       columnFilters: true,
+       print: true,
+     }}
+   />
+
+   // مثال 2: قفل ميزات حسب صلاحية المستخدم حتى لو الـ Handlers ممررة
+   <AnyTable
+     data={invoices}
+     columns={columns}
+     actions={invoiceActions}
+     onCellEdit={updateInvoice}
+     bulkActions={bulkActions}
+     features={{
+       actions: user.canEdit,
+       inlineEditing: user.canEdit,
+       bulkActions: user.isAdmin,
+     }}
+   />
+
+   // مثال 3: توحيد الميزات على مستوى السيستم كله مرة واحدة
+   <AnyTableConfigProvider featurePreset="crud" locale="ar" dir="rtl">
+     <App />
+   </AnyTableConfigProvider>
+
+   // مثال 4: إنشاء مكوّن مخصص لنوع معين من الجداول في مشروعك
+   const ReportsTable = createAnyTable({
+     featurePreset: "analytics",
+     features: { inlineEditing: false },
+   });
+   ```
+
+> **ملحوظة أداء مهمة وحجم الـ Bundle:**
+> - أي ميزة تخليها `false` (محلياً أو من `AnyTableConfigProvider` بما فيها `actions` و`expandable` و`grouping`) مش بتقرأ من `localStorage` ومش بتشتغل.
+> - ولو عايز **حجم Bundle أصغر فعلياً** (Tree-Shaking حقيقي)، استخدم الـ subpath imports:
+>   - `@kareemelbalshe/any-table/lite` لمكوّن `<AnyTableLite />` الخفيف (`28.5 KB` gzip بدلاً من `67.4 KB` gzip)
+>   - `@kareemelbalshe/any-table/headless` للـ Hooks فقط بدون UI
+>   - `@kareemelbalshe/any-table/adapters` للـ Adapters بدون React
+>   - `@kareemelbalshe/any-table/export` لمحرّك التصدير والطباعة فقط
+> - وتقدر كمان تجرّب كل الميزات لايف في تبويب **Developer Guide → 🎛️ Feature Builder** داخل الـ Live Demo.
+
+---
+
+## 📋 Props & Types Reference (New Feature Selection Props)
+
+| Prop | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `featurePreset` | `"bare" \| "minimal" \| "basic" \| "standard" \| "crud" \| "analytics" \| "enterprise"` | `"standard"` | Selects a named profile of classic & v2.0 features |
+| `features` | `boolean \| TableFeaturesConfig<TData>` | — | Enables/disables individual features or gates (`false` turns off all optional features) |
+| `showToolbar` | `boolean` | `true` (in `standard`) | Shows or hides the top toolbar section |
 
 ---
 

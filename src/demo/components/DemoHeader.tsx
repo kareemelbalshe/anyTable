@@ -38,7 +38,7 @@ export const DemoHeader: React.FC<DemoHeaderProps> = ({
               <h1 className="text-lg sm:text-xl font-black tracking-tight text-gray-900 dark:text-white flex items-center gap-2">
                 AnyTable
                 <span className="text-[10px] sm:text-xs bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold px-2 py-0.5 rounded-full border border-emerald-500/30">
-                  v2.0.0
+                  v2.1.0
                 </span>
               </h1>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 font-medium hidden sm:block">
@@ -115,7 +115,7 @@ export const DemoHeader: React.FC<DemoHeaderProps> = ({
             title="View on npm registry"
           >
             <span className="font-mono font-black text-sm leading-none">npm</span>
-            <span className="hidden sm:inline">v2.0.0</span>
+            <span className="hidden sm:inline">v2.1.0</span>
           </a>
 
           {/* Official Repo Link */}

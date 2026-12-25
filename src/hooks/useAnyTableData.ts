@@ -1,9 +1,24 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { ApiConfig, ApiFetcherParams, NormalizedApiResponse } from "../types/api.types";
+import {
+  ApiConfig,
+  ApiFetcherParams,
+  NormalizedApiResponse,
+} from "../types/api.types";
+import {
+  PaginationConfig,
+  SearchConfig,
+  SortingConfig,
+} from "../types/table.types";
 import { ColumnDef, SortDirection, SortItem } from "../types/column.types";
 import { normalizeApiResponse } from "../adapters/apiAdapter";
-import { filterRowsBySearch } from "../adapters/searchAdapter";
-import { filterRowsByColumns } from "../adapters/columnFilterAdapter";
+import {
+  createSearchRowMatcher,
+  filterRowsBySearch,
+} from "../adapters/searchAdapter";
+import {
+  createColumnFilterRowMatcher,
+  filterRowsByColumns,
+} from "../adapters/columnFilterAdapter";
 import { sortRowsMulti } from "../adapters/sortAdapter";
 import { filterTreeRows, sortTreeRows } from "../adapters/treeAdapter";
 
@@ -12,13 +27,17 @@ export interface UseAnyTableDataParams<TData = any> {
   api?: ApiConfig<TData>;
   columns: ColumnDef<TData>[];
   searchQuery: string;
+  searchConfig?: SearchConfig<TData>;
+  sortingConfig?: SortingConfig<TData>;
   columnFilters?: Record<string, any>;
+  columnFiltersMode?: "client" | "server" | "auto";
   sortBy: string | null;
   sortOrder: SortDirection;
   sorts?: SortItem[];
   page: number;
   pageSize: number;
   paginationEnabled?: boolean;
+  paginationConfig?: PaginationConfig;
   manualLoading?: boolean;
   // Infinite Scroll & Cursor Pagination
   infiniteScroll?: boolean;
@@ -39,13 +58,17 @@ export function useAnyTableData<TData = any>({
   api,
   columns,
   searchQuery,
+  searchConfig,
+  sortingConfig,
   columnFilters,
+  columnFiltersMode,
   sortBy,
   sortOrder,
   sorts,
   page,
   pageSize,
   paginationEnabled = true,
+  paginationConfig,
   manualLoading,
   infiniteScroll = false,
   infinitePageSize,
@@ -70,6 +93,9 @@ export function useAnyTableData<TData = any>({
   const [fetchCounter, setFetchCounter] = useState<number>(0);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const loadMoreAbortControllerRef = useRef<AbortController | null>(null);
+  const queryEpochRef = useRef<number>(0);
+  const remoteDataRef = useRef<TData[]>([]);
   const isFetchingMoreRef = useRef<boolean>(false);
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -77,6 +103,26 @@ export function useAnyTableData<TData = any>({
   rowKeyResolverRef.current = rowKeyResolver;
   const onLoadMoreSuccessRef = useRef(onLoadMoreSuccess);
   onLoadMoreSuccessRef.current = onLoadMoreSuccess;
+
+  const searchConfigRef = useRef(searchConfig);
+  searchConfigRef.current = searchConfig;
+
+  const searchMode = searchConfig?.mode;
+  const searchParam = searchConfig?.param;
+  const searchFilterFn = searchConfig?.filter;
+  const searchableColumnsJson = useMemo(
+    () => JSON.stringify(searchConfig?.searchableColumns || []),
+    [searchConfig?.searchableColumns]
+  );
+
+  const sortingMode = sortingConfig?.mode;
+  const sortByParam = sortingConfig?.sortByParam;
+  const sortOrderParam = sortingConfig?.sortOrderParam;
+  const sortsParam = sortingConfig?.sortsParam;
+
+  const paginationMode = paginationConfig?.mode;
+  const pageParam = paginationConfig?.pageParam;
+  const pageSizeParam = paginationConfig?.pageSizeParam;
 
   const columnFiltersJson = useMemo(
     () => JSON.stringify(columnFilters || {}),
@@ -98,18 +144,20 @@ export function useAnyTableData<TData = any>({
     (reqPage: number, reqPageSize: number, reqCursor?: string | number | null): ApiFetcherParams => {
       const currentApi = apiRef.current;
       const paramNames = currentApi?.paramNames || {};
-      const pageKey = paramNames.pageParam || "page";
-      const pageSizeKey = paramNames.pageSizeParam || "limit";
+      const pageKey = paramNames.pageParam || pageParam || "page";
+      const pageSizeKey = paramNames.pageSizeParam || pageSizeParam || "limit";
       const cursorKey = paramNames.cursorParam || "cursor";
-      const searchKey = paramNames.searchParam || "q";
-      const sortByKey = paramNames.sortByParam || "sortBy";
-      const sortOrderKey = paramNames.sortOrderParam || "sortOrder";
-      const sortsKey = paramNames.sortsParam || "sorts";
+      const searchKey = paramNames.searchParam || searchParam || "q";
+      const sortByKey = paramNames.sortByParam || sortByParam || "sortBy";
+      const sortOrderKey = paramNames.sortOrderParam || sortOrderParam || "sortOrder";
+      const sortsKey = paramNames.sortsParam || sortsParam || "sorts";
       const filtersKey = paramNames.filtersParam || "filters";
       const parsedFilters = JSON.parse(columnFiltersJson);
-      const hasFilters = Object.keys(parsedFilters).length > 0;
+      const hasFilters =
+        columnFiltersMode !== "client" && Object.keys(parsedFilters).length > 0;
       const parsedSorts: SortItem[] = JSON.parse(sortsJson);
-      const primarySort = parsedSorts[0];
+      const primarySort = sortingMode !== "client" ? parsedSorts[0] : undefined;
+      const sendSearch = searchMode !== "client" && Boolean(searchQuery);
 
       return {
         [pageKey]: reqPage,
@@ -119,7 +167,7 @@ export function useAnyTableData<TData = any>({
         ...(reqCursor !== undefined && reqCursor !== null
           ? { [cursorKey]: reqCursor, cursor: reqCursor }
           : {}),
-        ...(searchQuery ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
+        ...(sendSearch ? { [searchKey]: searchQuery, search: searchQuery, q: searchQuery } : {}),
         ...(primarySort
           ? {
               [sortByKey]: primarySort.key,
@@ -134,7 +182,20 @@ export function useAnyTableData<TData = any>({
         ...(currentApi?.params || {}),
       };
     },
-    [searchQuery, sortsJson, columnFiltersJson]
+    [
+      searchQuery,
+      searchMode,
+      searchParam,
+      sortsJson,
+      sortingMode,
+      sortByParam,
+      sortOrderParam,
+      sortsParam,
+      columnFiltersJson,
+      columnFiltersMode,
+      pageParam,
+      pageSizeParam,
+    ]
   );
 
   // Initial / Query-changed Remote Fetch
@@ -145,6 +206,12 @@ export function useAnyTableData<TData = any>({
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
+    if (loadMoreAbortControllerRef.current) {
+      loadMoreAbortControllerRef.current.abort();
+      loadMoreAbortControllerRef.current = null;
+    }
+    queryEpochRef.current += 1;
+    const myEpoch = queryEpochRef.current;
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
     isFetchingMoreRef.current = false;
@@ -159,7 +226,7 @@ export function useAnyTableData<TData = any>({
 
     try {
       const rawResult = await currentApi.fetcher(params, abortController.signal);
-      if (abortController.signal.aborted) return;
+      if (abortController.signal.aborted || myEpoch !== queryEpochRef.current) return;
 
       const normalized: NormalizedApiResponse<TData> = normalizeApiResponse(
         rawResult,
@@ -167,6 +234,7 @@ export function useAnyTableData<TData = any>({
         params
       );
 
+      remoteDataRef.current = normalized.data;
       setRemoteData(normalized.data);
       setTotalCount(normalized.meta.total);
       setBatchPage(1);
@@ -182,13 +250,17 @@ export function useAnyTableData<TData = any>({
 
       currentApi.onSuccess?.(normalized);
     } catch (err: any) {
-      if (err?.name === "AbortError" || err?.name === "CanceledError") {
+      if (
+        err?.name === "AbortError" ||
+        err?.name === "CanceledError" ||
+        myEpoch !== queryEpochRef.current
+      ) {
         return;
       }
       setError(err);
       currentApi.onError?.(err);
     } finally {
-      if (!abortController.signal.aborted) {
+      if (!abortController.signal.aborted && myEpoch === queryEpochRef.current) {
         setLoading(false);
       }
     }
@@ -220,6 +292,9 @@ export function useAnyTableData<TData = any>({
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
+      if (loadMoreAbortControllerRef.current) {
+        loadMoreAbortControllerRef.current.abort();
+      }
     };
   }, []);
 
@@ -231,10 +306,105 @@ export function useAnyTableData<TData = any>({
     }
   }, [isRemoteApi, infiniteScroll]);
 
-  // Compute Active Display Rows
+  // Compute Active Display Rows via 3 chained useMemo stages:
+  //   Stage 1: filteredRows (search + column filters; tree matchers compiled once)
+  //   Stage 2: sortedRows (multi-sort; NEVER re-runs on page changes!)
+  //   Stage 3: displayRows / finalTotal / hasMoreClient (O(1) slice!)
+  const clientSearch = !isServerMode || searchMode === "client";
+  const clientFilters = !isServerMode || columnFiltersMode === "client";
+  const clientSort = !isServerMode || sortingMode === "client";
+  const clientPaginate =
+    (!isServerMode || paginationMode === "client") && paginationEnabled;
+  const isPureServerMode =
+    isServerMode && !clientSearch && !clientFilters && !clientSort && !clientPaginate;
+
+  // Stage 1: Filtering (search + column filters)
+  const filteredRows = useMemo<TData[]>(() => {
+    if (isPureServerMode) return remoteData;
+
+    const baseData = isRemoteApi ? remoteData : directData || [];
+    const customSearchableCols: (string | keyof TData)[] = JSON.parse(
+      searchableColumnsJson
+    );
+    const searchableKeys =
+      customSearchableCols.length > 0
+        ? customSearchableCols
+        : columns.filter((c) => c.searchable !== false).map((c) => c.key);
+    const activeSearchFilter = searchFilterFn ?? searchConfigRef.current?.filter;
+    const parsedFilters = JSON.parse(columnFiltersJson);
+
+    if (treeDataEnabled) {
+      const searchMatcher = clientSearch
+        ? createSearchRowMatcher(searchQuery, searchableKeys, activeSearchFilter)
+        : null;
+      const colFilterMatcher = clientFilters
+        ? createColumnFilterRowMatcher(parsedFilters, columns)
+        : null;
+      if (!searchMatcher && !colFilterMatcher) return baseData;
+      return filterTreeRows(
+        baseData,
+        (node) =>
+          (!searchMatcher || searchMatcher(node)) &&
+          (!colFilterMatcher || colFilterMatcher(node)),
+        treeChildrenKey
+      );
+    }
+
+    const searchFiltered = clientSearch
+      ? filterRowsBySearch(baseData, searchQuery, searchableKeys, activeSearchFilter)
+      : baseData;
+    return clientFilters
+      ? filterRowsByColumns(searchFiltered, parsedFilters, columns)
+      : searchFiltered;
+  }, [
+    isPureServerMode,
+    isRemoteApi,
+    remoteData,
+    directData,
+    columns,
+    searchQuery,
+    searchMode,
+    searchFilterFn,
+    searchableColumnsJson,
+    columnFiltersJson,
+    columnFiltersMode,
+    clientSearch,
+    clientFilters,
+    treeDataEnabled,
+    treeChildrenKey,
+  ]);
+
+  // Stage 2: Sorting (independent of pagination & scroll position!)
+  const sortedRows = useMemo<TData[]>(() => {
+    if (isPureServerMode || !clientSort) return filteredRows;
+
+    const parsedSorts: SortItem[] = JSON.parse(sortsJson);
+    if (parsedSorts.length === 0) return filteredRows;
+
+    const comparators: Record<string, ((a: TData, b: TData) => number) | undefined> = {};
+    for (let i = 0; i < columns.length; i++) {
+      const col = columns[i];
+      if (col.comparator) {
+        comparators[String(col.key)] = col.comparator;
+      }
+    }
+
+    return treeDataEnabled
+      ? sortTreeRows(filteredRows, parsedSorts, treeChildrenKey, comparators)
+      : sortRowsMulti(filteredRows, parsedSorts, comparators);
+  }, [
+    isPureServerMode,
+    clientSort,
+    filteredRows,
+    sortsJson,
+    columns,
+    treeDataEnabled,
+    treeChildrenKey,
+  ]);
+
+  // Stage 3: Slicing / Pagination (O(1) on page change!)
   const { displayRows, allFilteredRows, finalTotal, hasMoreClient } = useMemo(() => {
-    // 1. Remote Server Mode
-    if (isServerMode) {
+    if (isPureServerMode) {
       return {
         displayRows: remoteData,
         allFilteredRows: remoteData,
@@ -243,84 +413,42 @@ export function useAnyTableData<TData = any>({
       };
     }
 
-    // 2. Client Mode (directData or remote fetched in client mode)
-    const baseData = isRemoteApi ? remoteData : directData || [];
-    const searchableKeys = columns
-      .filter((c) => c.searchable !== false)
-      .map((c) => c.key);
-    const parsedFilters = JSON.parse(columnFiltersJson);
-    const parsedSorts: SortItem[] = JSON.parse(sortsJson);
-    const comparators: Record<string, ((a: TData, b: TData) => number) | undefined> = {};
-    for (const col of columns) {
-      if (col.comparator) {
-        comparators[String(col.key)] = col.comparator;
-      }
-    }
-
-    let sorted: TData[];
-    if (treeDataEnabled) {
-      const hasSearch = Boolean(searchQuery && searchQuery.trim());
-      const hasFilters = Object.keys(parsedFilters).length > 0;
-      let treeFiltered = baseData;
-      if (hasSearch || hasFilters) {
-        treeFiltered = filterTreeRows(
-          baseData,
-          (node) => {
-            const matchesSearch = hasSearch
-              ? filterRowsBySearch([node], searchQuery, searchableKeys).length > 0
-              : true;
-            const matchesCols = hasFilters
-              ? filterRowsByColumns([node], parsedFilters, columns).length > 0
-              : true;
-            return matchesSearch && matchesCols;
-          },
-          treeChildrenKey
-        );
-      }
-      sorted = sortTreeRows(treeFiltered, parsedSorts, treeChildrenKey, comparators);
-    } else {
-      const searchFiltered = filterRowsBySearch(baseData, searchQuery, searchableKeys);
-      const filtered = filterRowsByColumns(searchFiltered, parsedFilters, columns);
-      sorted = sortRowsMulti(filtered, parsedSorts, comparators);
-    }
-
-    let displayRows: TData[];
+    let nextDisplayRows: TData[];
     let hasMoreLocal = false;
-    if (infiniteScroll) {
+    if (infiniteScroll && !isServerMode) {
       const visibleLimit = clientBatchCount * effectiveBatchSize;
-      displayRows = sorted.slice(0, visibleLimit);
-      hasMoreLocal = visibleLimit < sorted.length;
-    } else if (paginationEnabled) {
+      nextDisplayRows = sortedRows.slice(0, visibleLimit);
+      hasMoreLocal = visibleLimit < sortedRows.length;
+    } else if (clientPaginate) {
       const startIndex = (page - 1) * pageSize;
-      displayRows = sorted.slice(startIndex, startIndex + pageSize);
+      nextDisplayRows = sortedRows.slice(startIndex, startIndex + pageSize);
     } else {
-      displayRows = sorted;
+      nextDisplayRows = sortedRows;
     }
+
+    const computedTotal =
+      isServerMode && !clientSearch && !clientFilters ? totalCount : sortedRows.length;
 
     return {
-      displayRows,
-      allFilteredRows: sorted,
-      finalTotal: sorted.length,
+      displayRows: nextDisplayRows,
+      allFilteredRows: sortedRows,
+      finalTotal: computedTotal,
       hasMoreClient: hasMoreLocal,
     };
   }, [
+    isPureServerMode,
     isServerMode,
-    isRemoteApi,
     remoteData,
-    directData,
     totalCount,
-    columns,
-    searchQuery,
-    columnFiltersJson,
-    sortsJson,
-    page,
-    pageSize,
-    paginationEnabled,
+    sortedRows,
     infiniteScroll,
     clientBatchCount,
     effectiveBatchSize,
-    treeDataEnabled,
-    treeChildrenKey,
+    clientPaginate,
+    page,
+    pageSize,
+    clientSearch,
+    clientFilters,
   ]);
 
   // Load Next Batch (Server cursor/page OR Client slice expansion)
@@ -350,25 +478,34 @@ export function useAnyTableData<TData = any>({
     isFetchingMoreRef.current = true;
     setIsLoadingMore(true);
 
+    const myEpoch = queryEpochRef.current;
+    const loadMoreAbort = new AbortController();
+    if (loadMoreAbortControllerRef.current) {
+      loadMoreAbortControllerRef.current.abort();
+    }
+    loadMoreAbortControllerRef.current = loadMoreAbort;
+
     const nextPage = batchPage + 1;
     const params = buildRequestParams(nextPage, effectiveBatchSize, nextCursor);
 
     try {
-      const rawResult = await currentApi.fetcher(params);
+      const rawResult = await currentApi.fetcher(params, loadMoreAbort.signal);
+      if (loadMoreAbort.signal.aborted || myEpoch !== queryEpochRef.current) {
+        return;
+      }
+
       const normalized: NormalizedApiResponse<TData> = normalizeApiResponse(
         rawResult,
         currentApi,
         params
       );
 
-      let nextTotalLoaded = 0;
-      setRemoteData((prev) => {
-        const resolver = rowKeyResolverRef.current;
-        if (!resolver) {
-          const merged = [...prev, ...normalized.data];
-          nextTotalLoaded = merged.length;
-          return merged;
-        }
+      const prev = remoteDataRef.current;
+      const resolver = rowKeyResolverRef.current;
+      let merged: TData[];
+      if (!resolver) {
+        merged = [...prev, ...normalized.data];
+      } else {
         const seen = new Set<string | number>(
           prev.map((row, idx) => resolver(row, idx))
         );
@@ -378,10 +515,12 @@ export function useAnyTableData<TData = any>({
           seen.add(k);
           return true;
         });
-        const merged = [...prev, ...uniqueNew];
-        nextTotalLoaded = merged.length;
-        return merged;
-      });
+        merged = [...prev, ...uniqueNew];
+      }
+
+      const nextTotalLoaded = merged.length;
+      remoteDataRef.current = merged;
+      setRemoteData(merged);
 
       setTotalCount(normalized.meta.total);
       setBatchPage(nextPage);
@@ -404,12 +543,21 @@ export function useAnyTableData<TData = any>({
         nextCursor: nextCur,
       });
     } catch (err: any) {
-      if (err?.name !== "AbortError" && err?.name !== "CanceledError") {
+      if (
+        err?.name !== "AbortError" &&
+        err?.name !== "CanceledError" &&
+        myEpoch === queryEpochRef.current
+      ) {
         currentApi.onError?.(err);
       }
     } finally {
-      isFetchingMoreRef.current = false;
-      setIsLoadingMore(false);
+      if (loadMoreAbortControllerRef.current === loadMoreAbort) {
+        loadMoreAbortControllerRef.current = null;
+      }
+      if (myEpoch === queryEpochRef.current) {
+        isFetchingMoreRef.current = false;
+        setIsLoadingMore(false);
+      }
     }
   }, [
     infiniteScroll,

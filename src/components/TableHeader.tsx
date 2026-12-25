@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import { ColumnDef, ColumnFilterOption, SortDirection, SortItem } from "../types/column.types";
 import { useAnyTableTheme } from "../theme/themeContext";
 import { TableMessages, enMessages } from "../i18n";
@@ -39,7 +39,7 @@ export interface TableHeaderProps<TData = any> {
   autoFilterOptionsByCol?: Record<string, ColumnFilterOption[]>;
 }
 
-export function TableHeader<TData = any>({
+function TableHeaderInner<TData = any>({
   columns,
   hasActions,
   actionsTitle,
@@ -79,8 +79,20 @@ export function TableHeader<TData = any>({
     startWidth: number;
   } | null>(null);
   const justResizedRef = useRef<boolean>(false);
+  const justResizedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
 
   const [activeResizingKey, setActiveResizingKey] = useState<string | null>(null);
+
+  // Clean up any active resize document listeners if unmounted mid-drag
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+      if (justResizedTimerRef.current) {
+        clearTimeout(justResizedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Drag & Drop Column Reordering State
   const draggedColKeyRef = useRef<string | null>(null);
@@ -99,6 +111,9 @@ export function TableHeader<TData = any>({
       e.preventDefault();
       e.stopPropagation();
 
+      // Ensure any prior drag listeners are removed before attaching new ones
+      resizeCleanupRef.current?.();
+
       resizingRef.current = {
         key,
         startX: e.clientX,
@@ -114,17 +129,26 @@ export function TableHeader<TData = any>({
         onResizeColumn?.(resizingRef.current.key, nextWidth);
       };
 
+      const cleanup = () => {
+        document.removeEventListener("mousemove", onMouseMove);
+        document.removeEventListener("mouseup", onMouseUp);
+        resizeCleanupRef.current = null;
+      };
+
       const onMouseUp = () => {
+        cleanup();
         resizingRef.current = null;
         setActiveResizingKey(null);
         justResizedRef.current = true;
-        setTimeout(() => {
+        if (justResizedTimerRef.current) {
+          clearTimeout(justResizedTimerRef.current);
+        }
+        justResizedTimerRef.current = setTimeout(() => {
           justResizedRef.current = false;
         }, 0);
-        document.removeEventListener("mousemove", onMouseMove);
-        document.removeEventListener("mouseup", onMouseUp);
       };
 
+      resizeCleanupRef.current = cleanup;
       document.addEventListener("mousemove", onMouseMove);
       document.addEventListener("mouseup", onMouseUp);
     },
@@ -598,3 +622,5 @@ export function TableHeader<TData = any>({
     </thead>
   );
 }
+
+export const TableHeader = React.memo(TableHeaderInner) as typeof TableHeaderInner;

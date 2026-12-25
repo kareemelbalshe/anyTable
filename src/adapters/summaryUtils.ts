@@ -22,44 +22,51 @@ function formatComputedNumber(
   return formatted;
 }
 
-function getSummaryPrefix(type: ColumnSummaryType, messages: TableMessages): string {
+function getSummaryPrefix(
+  type: ColumnSummaryType,
+  messages?: Partial<TableMessages>
+): string {
   switch (type) {
     case "sum":
-      return messages.summarySum;
+      return messages?.summarySum ?? "Sum";
     case "avg":
-      return messages.summaryAvg;
+      return messages?.summaryAvg ?? "Avg";
     case "min":
-      return messages.summaryMin;
+      return messages?.summaryMin ?? "Min";
     case "max":
-      return messages.summaryMax;
+      return messages?.summaryMax ?? "Max";
     case "count":
-      return messages.summaryCount;
+      return messages?.summaryCount ?? "Count";
   }
 }
 
 /**
  * Computes summary / aggregation metadata for a column across the given rows.
+ * Single-pass O(N) with O(1) memory (no `Math.min(...arr)` / `Math.max(...arr)` stack-overflow risk on 100k–1M+ rows).
  * Shared between TableFooter and TableCardList.
  */
 export function computeColumnSummaryValue<TData = any>(
   col: ColumnDef<TData>,
   rows: TData[],
-  messages: TableMessages
+  messages?: Partial<TableMessages>
 ): ComputedSummaryResult | null {
   if (!col.summary) return null;
 
-  const values = rows.map((row) => getNestedValue(row, col.key));
-
   if (typeof col.summary === "function") {
+    const values = rows.map((row) => getNestedValue(row, col.key));
     return { kind: "custom", node: col.summary(values, rows) };
   }
 
   const label = col.summaryLabel ?? getSummaryPrefix(col.summary, messages);
 
   if (col.summary === "count") {
-    const count = values.filter(
-      (v) => v !== undefined && v !== null && v !== ""
-    ).length;
+    let count = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const v = getNestedValue(rows[i], col.key);
+      if (v !== undefined && v !== null && v !== "") {
+        count++;
+      }
+    }
     return {
       kind: "standard",
       label,
@@ -68,25 +75,36 @@ export function computeColumnSummaryValue<TData = any>(
     };
   }
 
-  const numericValues = values
-    .map((v) => (typeof v === "number" ? v : Number(v)))
-    .filter((n) => !isNaN(n) && isFinite(n));
+  let numericCount = 0;
+  let sum = 0;
+  let min = Infinity;
+  let max = -Infinity;
+
+  for (let i = 0; i < rows.length; i++) {
+    const raw = getNestedValue(rows[i], col.key);
+    if (raw === undefined || raw === null || raw === "") continue;
+    const n = typeof raw === "number" ? raw : Number(raw);
+    if (isNaN(n) || !isFinite(n)) continue;
+    numericCount++;
+    sum += n;
+    if (n < min) min = n;
+    if (n > max) max = n;
+  }
 
   let computed = 0;
-  if (numericValues.length > 0) {
+  if (numericCount > 0) {
     switch (col.summary) {
       case "sum":
-        computed = numericValues.reduce((acc, n) => acc + n, 0);
+        computed = sum;
         break;
       case "avg":
-        computed =
-          numericValues.reduce((acc, n) => acc + n, 0) / numericValues.length;
+        computed = sum / numericCount;
         break;
       case "min":
-        computed = Math.min(...numericValues);
+        computed = min;
         break;
       case "max":
-        computed = Math.max(...numericValues);
+        computed = max;
         break;
     }
   }
