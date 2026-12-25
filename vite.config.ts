@@ -49,6 +49,10 @@ function fixDtsRelativeExtensions(dir: string) {
 export default defineConfig(({ mode }) => {
   const isDemo = mode === "demo";
   const isLibrary = !isDemo && (mode === "production" || process.env.BUILD_MODE === "lib");
+  const sharedAssetFileNames = (assetInfo: { name?: string }) => {
+    if (assetInfo.name === "style.css") return "style.css";
+    return assetInfo.name || "asset";
+  };
 
   return {
     base: isDemo ? "/anyTable/" : "/",
@@ -94,9 +98,6 @@ export default defineConfig(({ mode }) => {
               export: resolve(__dirname, "src/entries/export.ts"),
               adapters: resolve(__dirname, "src/entries/adapters.ts"),
             },
-            formats: ["es", "cjs"],
-            fileName: (format, entryName) =>
-              `${entryName}.${format === "es" ? "js" : "cjs"}`,
             cssFileName: "style",
           }
         : undefined,
@@ -109,20 +110,14 @@ export default defineConfig(({ mode }) => {
                 exports: "named",
                 entryFileNames: "[name].js",
                 chunkFileNames: "chunks/[name]-[hash].js",
-                assetFileNames: (assetInfo) => {
-                  if (assetInfo.name === "style.css") return "style.css";
-                  return assetInfo.name || "asset";
-                },
+                assetFileNames: sharedAssetFileNames,
               },
               {
                 format: "cjs",
                 exports: "named",
                 entryFileNames: "[name].cjs",
                 chunkFileNames: "chunks/[name]-[hash].cjs",
-                assetFileNames: (assetInfo) => {
-                  if (assetInfo.name === "style.css") return "style.css";
-                  return assetInfo.name || "asset";
-                },
+                assetFileNames: sharedAssetFileNames,
               },
             ],
           }

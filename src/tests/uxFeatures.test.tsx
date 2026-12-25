@@ -343,7 +343,7 @@ describe("AnyTable High-Impact UX Suite", () => {
       expect(screen.getByTestId("card-view-summary")).toHaveTextContent("2,200 EGP");
     });
 
-    it("supports expandable rows, actions, sort dropdown, and Arabic RTL in card view", () => {
+    it("supports expandable rows, actions, sort dropdown, and Arabic RTL in card view", async () => {
       const handleView = vi.fn();
 
       render(
@@ -373,7 +373,10 @@ describe("AnyTable High-Impact UX Suite", () => {
       expect(screen.getByTestId("card-detail-1")).toHaveTextContent("تفاصيل ORD-01");
 
       // Action button works inside card
-      fireEvent.click(within(firstCard).getByRole("button", { name: /عرض/ }));
+      await act(async () => {
+        fireEvent.click(within(firstCard).getByRole("button", { name: /عرض/ }));
+        await Promise.resolve();
+      });
       expect(handleView).toHaveBeenCalledWith(UX_ORDERS[0], expect.anything());
     });
   });

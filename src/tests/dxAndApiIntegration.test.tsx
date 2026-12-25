@@ -62,7 +62,9 @@ describe("AnyTable DX, Productivity & Server API Integration Suite", () => {
       const cell10 = container.querySelector('td[data-nav-cell="1-0"]') as HTMLElement;
       const cell11 = container.querySelector('td[data-nav-cell="1-1"]') as HTMLElement;
 
-      cell00.focus();
+      act(() => {
+        cell00.focus();
+      });
       fireEvent.keyDown(cell00, { key: "ArrowDown" });
       expect(document.activeElement).toBe(cell10);
 
@@ -103,7 +105,9 @@ describe("AnyTable DX, Productivity & Server API Integration Suite", () => {
       );
       const rtl00 = container.querySelector('td[data-nav-cell="0-0"]') as HTMLElement;
       const rtl01 = container.querySelector('td[data-nav-cell="0-1"]') as HTMLElement;
-      rtl00.focus();
+      act(() => {
+        rtl00.focus();
+      });
       fireEvent.keyDown(rtl00, { key: "ArrowLeft" });
       expect(document.activeElement).toBe(rtl01);
     });
@@ -148,6 +152,9 @@ describe("AnyTable DX, Productivity & Server API Integration Suite", () => {
       const originalRevokeObjectURL = (URL as any).revokeObjectURL;
       (URL as any).createObjectURL = vi.fn().mockReturnValue("blob:mock");
       (URL as any).revokeObjectURL = vi.fn();
+      const anchorClickSpy = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {});
 
       const fetchAllRows = vi.fn().mockResolvedValue(DX_ROWS);
       const fetcher = vi.fn().mockResolvedValue({
@@ -196,6 +203,7 @@ describe("AnyTable DX, Productivity & Server API Integration Suite", () => {
       });
       expect(fetchAllRows).toHaveBeenCalledTimes(2);
       expect((URL as any).createObjectURL).toHaveBeenCalled();
+      expect(anchorClickSpy).toHaveBeenCalled();
 
       (URL as any).createObjectURL = originalCreateObjectURL;
       (URL as any).revokeObjectURL = originalRevokeObjectURL;
@@ -449,7 +457,9 @@ describe("AnyTable DX, Productivity & Server API Integration Suite", () => {
 
       // Copy cell badge in Arabic
       const cell01 = container.querySelector('td[data-nav-cell="0-1"]') as HTMLElement;
-      cell01.focus();
+      act(() => {
+        cell01.focus();
+      });
       fireEvent.keyDown(cell01, { key: "c", ctrlKey: true });
       expect(screen.getByTestId("copied-badge")).toHaveTextContent("تم النسخ");
 
